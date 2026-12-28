@@ -12,6 +12,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"flamingo/internal/profile"
 )
@@ -165,6 +166,7 @@ func read(r io.Reader) (*profile.Profile, error) {
 		if out.Process == "" {
 			out.Process = processName
 		}
+		out.Name, out.Process = clean(out.Name), clean(out.Process)
 		wrong := func(format string, args ...any) error {
 			return bad("thread %q (tid %d): %s", t.Name, out.TID, fmt.Sprintf(format, args...))
 		}
@@ -175,13 +177,13 @@ func read(r io.Reader) (*profile.Profile, error) {
 			if name < 0 || name >= len(stringsArray) {
 				return nil, wrong("function %d has name %d, and there are %d strings", j, name, len(stringsArray))
 			}
-			f := profile.Func{Name: stringsArray[name]}
+			f := profile.Func{Name: clean(stringsArray[name])}
 			if j < len(t.Funcs.File) && t.Funcs.File[j] != nil {
 				file := *t.Funcs.File[j]
 				if file < 0 || file >= len(stringsArray) {
 					return nil, wrong("function %d has file name %d, and there are %d strings", j, file, len(stringsArray))
 				}
-				f.File = stringsArray[file]
+				f.File = clean(stringsArray[file])
 			}
 			if j < len(t.Funcs.Line) && t.Funcs.Line[j] != nil && *t.Funcs.Line[j] > 0 {
 				f.Line = *t.Funcs.Line[j]
@@ -256,6 +258,21 @@ func read(r io.Reader) (*profile.Profile, error) {
 		p.Threads = append(p.Threads, out)
 	}
 	return p, nil
+}
+
+// clean returns a name with each control character replaced by the
+// replacement mark. Names are the profiled program's, and are written to a
+// terminal, where an escape sequence or a line break in one would be obeyed.
+func clean(s string) string {
+	if strings.IndexFunc(s, unicode.IsControl) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }
 
 // nanos returns ms milliseconds as whole nanoseconds, and whether they fit.

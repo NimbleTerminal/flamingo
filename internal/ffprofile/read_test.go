@@ -92,7 +92,7 @@ func TestReadSmall(t *testing.T) {
 }
 
 // sliceCounts is the sum the slice tool printed when it made the fixture.
-const sliceCounts = 485 // slice -ms 600
+const sliceCounts = 485
 
 func TestReadChrononSlice(t *testing.T) {
 	p := readFile(t, "chronon-slice.json")
@@ -287,4 +287,42 @@ func TestReadTheLocalCapture(t *testing.T) {
 		t.Errorf("%d threads, %d entries, counts summing to %d; want 61, 12,532 and 41,474", len(p.Threads), entries, sum)
 	}
 	t.Logf("%d functions, %d stack nodes", len(p.Funcs), len(p.Stacks))
+}
+
+// A name is text from the profiled program, and is written to a terminal:
+// one that holds an escape sequence or a line break must not reach it as
+// one. Each control character reads as a replacement mark.
+func TestReadTakesControlCharactersOutOfNames(t *testing.T) {
+	in := small(t, `"main.work"`, `"main.\u001b]0;title\u0007wo\u001b[2Jrk\n"`)
+	in = strings.Replace(in, `"name": "worker"`, `"name": "wor\nker\t\u009b"`, 1)
+	in = strings.Replace(in, `"main.go"`, `"ma\rin.go"`, 1)
+	in = strings.Replace(in, `"processName": "small (10)"`, `"processName": "sm\u0000all"`, 1)
+	p, err := Read(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, f := range p.Funcs {
+		all = append(all, f.Name, f.File)
+	}
+	for _, th := range p.Threads {
+		all = append(all, th.Name, th.Process)
+	}
+	for _, s := range all {
+		for _, r := range s {
+			if r < 0x20 || (r >= 0x7f && r < 0xa0) {
+				t.Errorf("%q still holds the control character %U", s, r)
+			}
+		}
+	}
+	if got, want := p.Funcs[1].Name, "main.\ufffd]0;title\ufffdwo\ufffd[2Jrk\ufffd"; got != want {
+		t.Errorf("the function reads as %q, want %q", got, want)
+	}
+	if got, want := p.Threads[1].Name, "wor\ufffdker\ufffd\ufffd"; got != want {
+		t.Errorf("the thread reads as %q, want %q", got, want)
+	}
+	// Letters of any script, and spaces, are left as they are.
+	if got := clean("héllo wörld·λ 世界"); got != "héllo wörld·λ 世界" {
+		t.Errorf("clean changed ordinary text to %q", got)
+	}
 }
