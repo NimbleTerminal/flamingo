@@ -1,0 +1,55 @@
+name: GPU tests
+# The tests that draw (the webgpu build tag) need a GPU, and `task ci` leaves
+# them out. This runs them, by hand, on a runner that may have one: it is how
+# to find out whether a kind of runner does. A machine with no usable GPU
+# fails at the first scene, so the job's result is the answer.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner label (nomac, macos-latest, ...). Empty: the MACOS_RUNNER variable, else macos-latest'
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+  # The same revision of ntspanmap as ci.yml: move them together.
+  NTSPANMAP_REF: a45300f58a833b270ed27ba2474d9a3d4fa54fca
+jobs:
+  gpu:
+    name: GPU tests (${{ inputs.runner || vars.MACOS_RUNNER || 'macos-latest' }}, Go 1.27.5)
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: flamingo
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: flamingo
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: NimbleTerminal/ntspanmap
+          ref: ${{ env.NTSPANMAP_REF }}
+          path: ntspanmap
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: flamingo/go.sum
+      - uses: go-task/setup-task@v2
+        with:
+          version: '3.x'
+      # What the machine says it has, so a failure below can be read against
+      # it. Displays only: the hardware report would print serial numbers.
+      - name: What graphics the machine reports
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          sysctl -n machdep.cpu.brand_string
+          system_profiler SPDisplaysDataType
+      - name: Run the GPU tests
+        run: task test-gpu

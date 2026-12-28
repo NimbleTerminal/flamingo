@@ -76,12 +76,17 @@ Project rules and architectural invariants for agents and humans working on
 
 ntspanmap is used from a checkout beside this one (`replace` in `go.mod`),
 until it has a release to require. CI checks out the revision named in
-`.github/workflows/ci.yml` and `pages.yml`: move both when flamingo needs a
-newer one.
+`.github/workflows/ci.yml`, `pages.yml` and `gpu.yml`: move all three when
+flamingo needs a newer one.
 
 CI runs on Linux, and then on macOS once Linux has passed: Macs are the
 scarce runners. Which Macs is the repository or organization variable
 `MACOS_RUNNER` (`nomac`, say); with none set it is GitHub's `macos-latest`.
+
+The GPU tests are not part of that. The `GPU tests` workflow runs
+`task test-gpu` when someone starts it by hand, on the runner they name (or
+the one `MACOS_RUNNER` names): it is how to learn whether a kind of runner
+has a GPU the tests can use.
 
 ## Commands
 
