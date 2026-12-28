@@ -61,3 +61,9 @@ func (m *Match) Share(runs [][]Run) float64 {
 	}
 	return matched / covered
 }
+
+// Func reports whether a function's own name matches. With no search, a nil
+// m, every function does.
+func (m *Match) Func(f FuncID) bool {
+	return m == nil || m.Funcs[f]
+}

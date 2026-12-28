@@ -14,7 +14,7 @@ func TestMatchIsAPlainSubstringIgnoringCase(t *testing.T) {
 		"WORK": 1, "work": 1, "main": 2, "main.main": 1, "futex": 1, "RunTime.": 1, ".": 3, "": -1, "  ": -1,
 		// Characters that mean something in a regular expression are themselves.
 		"[": 0, "(*printer).": 0, "main.*": 0, "^main": 0, "\\": 0, "main\\.work": 0,
-		" work ": 1, // spaces around a query are not part of it
+		" work ":           1, // spaces around a query are not part of it
 		"no such function": 0,
 	} {
 		m := NewMatch(p, query)
@@ -88,5 +88,19 @@ func TestBarsSplitWhereTheMatchChanges(t *testing.T) {
 	}
 	if got := Bars(p, runs[0], g, NewMatch(p, "work")); !reflect.DeepEqual(got, want) {
 		t.Errorf("bars %+v\nwant %+v", got, want)
+	}
+}
+
+func TestAFunctionMatchesByItsOwnName(t *testing.T) {
+	p, _ := load(t, "small.json")
+	work := p.Stacks[p.Threads[0].Entries[0].Stack].Func
+	root := p.Stacks[p.Threads[0].Entries[2].Stack].Func
+	m := NewMatch(p, "work")
+	if !m.Func(work) || m.Func(root) {
+		t.Errorf("work: main.work %v and main.main %v, want true and false", m.Func(work), m.Func(root))
+	}
+	var none *Match
+	if !none.Func(root) {
+		t.Error("with no search every function matches")
 	}
 }
