@@ -1,0 +1,36 @@
+version: '3'
+
+tasks:
+  default:
+    desc: List the tasks
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Build the flamingo program
+    cmds:
+      - go build -o flamingo ./cmd/flamingo
+
+  test:
+    desc: Run the tests that need no GPU
+    cmds:
+      - go test -count=1 ./...
+
+  test-gpu:
+    desc: Run every test, including those that draw on a GPU (never with -race)
+    cmds:
+      - go test -tags webgpu -count=1 ./...
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+      - go vet -tags webgpu ./...
+
+  ci:
+    desc: Vet, test and build
+    cmds:
+      - task: vet
+      - task: test
+      - task: build

@@ -1,0 +1,16 @@
+github.com/go-webgpu/goffi v0.6.9-0.20261213231421-384c00c72a45 h1:jH2pqBxZGv7UDwqc2okwUUhzDH83/2R4GlSp1nkkubo=
+github.com/go-webgpu/goffi v0.6.9-0.20261213231421-384c00c72a45/go.mod h1:wfoxNsJkU+5RFbV1kNN1kunhc1lFHuJKK3zpgx08/uM=
+github.com/go-webgpu/webgpu v0.5.5 h1:pIrXzRg0LRlNjNmR+ZNo/ERN88YaObzbCY5oYhir5SA=
+github.com/go-webgpu/webgpu v0.5.5/go.mod h1:vgIuNTa1UlZ4njCGY6Pmp/0c5T5o2Ml2fQ0znLc7B98=
+github.com/gogpu/gpucontext v0.32.2 h1:TQ6a4nb1TMVeCe+vQuDqS4pwQ6cuoedPjh9+b8aUL/Q=
+github.com/gogpu/gpucontext v0.32.2/go.mod h1:4xHTf48Aqc/z0syWWt6JVPnKKacrlRrqrztDoDAXzJI=
+github.com/gogpu/gputypes v0.9.3 h1:bCkDm7S7acm7FdceoJi28PYSm5ybkicS2rVq2aBQ51Y=
+github.com/gogpu/gputypes v0.9.3/go.mod h1:/Y5SzXbo1TI9ILkulcS6B28NY/FinpbZQ9Zv1qffShA=
+github.com/gogpu/naga v0.22.9 h1:GPipJMMUwStsHiukLAhv8vEt2yTjO+RQiKvQWHLG0JI=
+github.com/gogpu/naga v0.22.9/go.mod h1:wy0IOnU7gUhtl90qiTKGVwcurS64zSzVdRMo5r9DC1M=
+github.com/neomantra/wgpu v0.0.0-20261213223344-84bcc0aa131c h1:FAZSkLQbavslkYFE78bNuZHKpwSTFjraT4j44bz0U80=
+github.com/neomantra/wgpu v0.0.0-20261213223344-84bcc0aa131c/go.mod h1:O3ryBvEa4xoZPvMllcZbRMDtBrQUoL4ucjxwVe8PCjs=
+golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+nimbleterminal.dev/ntgpuimage v0.7.0 h1:tYlE4MRJPDxqEInC3Z0/DjdVtxZLzoWLmk3sfI45t5g=
+nimbleterminal.dev/ntgpuimage v0.7.0/go.mod h1:xBtsOGINk8QHMx4rDsWeTjX+yv5ohskc1aIBR5kc6Go=
