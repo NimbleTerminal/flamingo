@@ -1,0 +1,69 @@
+// Command flamingo shows a recorded profile in a terminal: every thread over
+// time, and one thread's flame chart.
+//
+//	flamingo profile.json
+//
+// The profile is Firefox Profiler JSON, gzipped or not, as Chronon writes
+// with --format gecko.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"flamingo/internal/ffprofile"
+	"flamingo/internal/ui"
+)
+
+// version is what -version prints. It is an exploration: there are no
+// releases.
+const version = "flamingo 0.0.0 (exploration)"
+
+func main() {
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: flamingo <profile.json | profile.json.gz>")
+		flag.PrintDefaults()
+	}
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+	if flag.NArg() != 1 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err := run(flag.Arg(0)); err != nil {
+		fmt.Fprintln(os.Stderr, "flamingo:", err)
+		os.Exit(1)
+	}
+}
+
+// run reads the profile and builds the program before the screen is taken
+// over, so that a file that cannot be shown is one line in the shell.
+func run(path string) error {
+	started := time.Now()
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	p, err := ffprofile.Read(f)
+	f.Close()
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	m, err := ui.New(p, filepath.Base(path))
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	defer m.Close()
+	m.Loaded(time.Since(started))
+	_, err = tea.NewProgram(m).Run()
+	return err
+}

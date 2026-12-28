@@ -10,8 +10,8 @@ import (
 // ErrTooSmall is what Rows returns for a terminal with no room for a picture.
 var ErrTooSmall = errors.New("the terminal is too small")
 
-// minCols is the narrowest picture, in terminal cells, that Rows draws.
-const minCols = 8
+// MinCols is the narrowest picture, in terminal cells, that Rows draws.
+const MinCols = 8
 
 // Rows returns the view of w with one row for each terminal row of a picture
 // of cells terminal cells and pixels pixels: the y values topY, topY−1, and
@@ -23,7 +23,7 @@ const minCols = 8
 // pixel rows for each terminal row. A terminal's picture has, unless its size
 // was capped; Snap makes any size so.
 func Rows(w Window, topY int64, cells, pixels image.Point) (ntspanmap.View, error) {
-	if cells.X < minCols || cells.Y < 1 || pixels.X < cells.X || pixels.Y < cells.Y {
+	if cells.X < MinCols || cells.Y < 1 || pixels.X < cells.X || pixels.Y < cells.Y {
 		return ntspanmap.View{}, ErrTooSmall
 	}
 	return ntspanmap.Fit(w.X0, w.X0+w.Span, topY-int64(cells.Y)+1, topY, pixels.X, cells.Y)

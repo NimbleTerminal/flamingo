@@ -1,0 +1,528 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"sort"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"nimbleterminal.dev/ntpicture"
+	"nimbleterminal.dev/ntspanmap"
+
+	"flamingo/internal/profile"
+	"flamingo/internal/view"
+)
+
+// ErrNoSamples is what New returns for a profile in which no thread has a
+// sample.
+var ErrNoSamples = errors.New("the profile has no samples")
+
+// The screen, top to bottom: the title, the line that says what is under the
+// mouse, the picture with a gutter of names on its left, and the keys.
+const (
+	headerRows = 2
+	helpRows   = 1
+	// gutterWidth is the cells the names left of the picture have, and
+	// minGutterTerminal the narrowest terminal that has them.
+	gutterWidth       = 18
+	minGutterTerminal = 60
+)
+
+// screen is which of the two pictures is shown.
+type screen int
+
+const (
+	overviewScreen screen = iota // every thread over time
+	flameScreen                  // one thread's flame chart
+)
+
+// frameMsg carries one rendered picture back to the event loop, with the
+// request it was rendered for and what it shows.
+type frameMsg struct {
+	request  uint64
+	geometry ntpicture.RasterGeometry
+	// pixels is the picture's size: the geometry's, with a whole number
+	// of pixel rows for each terminal row.
+	pixels image.Point
+	view   ntspanmap.View
+	// What the picture is of: the screen, the open thread, the first row.
+	screen screen
+	thread int
+	top    int
+	// gen is the spans the scene holds now, the model's gen when they were
+	// handed over, or 0 for none.
+	gen   uint64
+	scene *view.Scene
+	img   *image.NRGBA
+	err   error
+	// fatal is set when err is that there is no scene to draw with: no
+	// GPU. No later render can do better.
+	fatal bool
+}
+
+// frame is the picture on screen: what was asked for, and what it shows.
+// What is under the mouse, and where names go, is read from this, not from
+// what the model has asked for since, which may not have arrived.
+type frame struct {
+	request  uint64
+	geometry ntpicture.RasterGeometry
+	pixels   image.Point
+	view     ntspanmap.View
+	screen   screen
+	thread   int
+	top      int
+}
+
+// Model is the program: a Bubble Tea model.
+type Model struct {
+	// The profile, and what the pictures are made from.
+	name     string
+	p        *profile.Profile
+	runs     [][]profile.Run // each thread's
+	grouping *profile.Grouping
+	paint    Paint
+	bars     [][]profile.Bar // each thread's, under the search
+	order    []int           // the overview's rows: threads, busiest first
+	whole    view.Window
+	// loaded is how long reading the file took, shown until touched.
+	loaded  time.Duration
+	touched bool
+
+	// What is shown: the screen, the window of time, the first row, and
+	// whether waiting is.
+	screen      screen
+	win         view.Window
+	top         int
+	hideWaiting bool
+	// The flame chart's thread, an index into p.Threads.
+	thread int
+
+	// spans is what the scene should draw, and gen counts its changes: a
+	// scene's map takes its spans once, so new spans, for another screen or
+	// search, are handed over with the next render. sceneGen is the gen of
+	// the spans the scene holds.
+	spans    []ntspanmap.Span
+	gen      uint64
+	sceneGen uint64
+
+	// A drag: while the left button is held down on the picture, the
+	// window follows the pointer from where each was at the press.
+	dragging bool
+	dragFrom int         // the picture's cell the button went down in
+	dragWin  view.Window // the window then
+	// now is the clock, which a test replaces, and wheeled when the last
+	// wheel event came.
+	now     func() time.Time
+	wheeled time.Time
+
+	session *ntpicture.TerminalSession
+	pic     *ntpicture.Picture
+
+	width, height int
+	// gutter is the columns left of the picture: 0 in a narrow terminal.
+	gutter   int
+	geometry ntpicture.RasterGeometry
+
+	// The producer. request names what should be on screen; any change
+	// increments it. One render runs at a time, off the event loop, and on
+	// is the last one that arrived for what was then asked for.
+	scene    *view.Scene
+	request  uint64
+	on       *frame
+	inflight bool
+	// err is why the request failed did not draw. The next request is
+	// tried all the same. fatal is why nothing can be drawn at all.
+	err    error
+	failed uint64
+	fatal  error
+
+	// The cell the mouse is over, and what is under it in the picture on
+	// screen.
+	mouse    image.Point
+	hasMouse bool
+	hover    string
+}
+
+// New returns the program for a profile, whose file is called name.
+func New(p *profile.Profile, name string) (*Model, error) {
+	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, gen: 1, now: time.Now}
+	x0, x1 := ^uint64(0), uint64(0)
+	for i, th := range p.Threads {
+		m.runs[i] = profile.Cover(th.Entries, p.Interval)
+		if n := len(m.runs[i]); n > 0 {
+			x0, x1 = min(x0, m.runs[i][0].Start), max(x1, m.runs[i][n-1].End)
+			m.order = append(m.order, i)
+		}
+	}
+	if len(m.order) == 0 {
+		return nil, ErrNoSamples
+	}
+	m.grouping = profile.NewGrouping(p, m.runs, MaxColoured)
+	m.paint = NewPaint(len(m.grouping.Names))
+	// The busiest threads first, and equally busy ones by their ids.
+	busy := make([]uint64, len(p.Threads))
+	for _, i := range m.order {
+		busy[i] = profile.Busy(m.runs[i], p, m.grouping)
+	}
+	sort.SliceStable(m.order, func(a, b int) bool {
+		i, j := m.order[a], m.order[b]
+		if busy[i] != busy[j] {
+			return busy[i] > busy[j]
+		}
+		return p.Threads[i].TID < p.Threads[j].TID
+	})
+	m.whole = view.Whole(x0, x1)
+	m.win = m.whole
+	m.rebar()
+	m.spans = OverviewSpans(m.bars, m.order, m.paint)
+
+	m.session = ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})
+	m.pic = ntpicture.New(ntpicture.Options{
+		Session:  m.session,
+		AutoMode: true,
+		StableID: true,
+		Render: ntpicture.Config{
+			Fit:         ntpicture.FitFill,
+			KittyMedium: ntpicture.KittyMediumSharedMemory,
+			KittyFormat: ntpicture.KittyFormatZlib,
+		},
+	})
+	m.geometry = m.pic.RasterGeometry()
+	return m, nil
+}
+
+// rebar makes every thread's bars again, under the search there is.
+func (m *Model) rebar() {
+	m.bars = make([][]profile.Bar, len(m.runs))
+	for i := range m.runs {
+		m.bars[i] = profile.Bars(m.p, m.runs[i], m.grouping, nil)
+	}
+}
+
+// Loaded tells the program how long reading the file took, which the title
+// says until the first key.
+func (m *Model) Loaded(d time.Duration) { m.loaded = d }
+
+// Close frees the picture, the terminal session and the GPU.
+func (m *Model) Close() {
+	_ = m.pic.Close()
+	m.session.Close()
+	if m.scene != nil {
+		m.scene.Close()
+		m.scene = nil
+	}
+}
+
+func (m *Model) Init() tea.Cmd { return m.pic.Init() }
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
+	switch v := msg.(type) {
+	case tea.KeyPressMsg:
+		m.touched = true
+		if k := v.String(); k == "q" || k == "ctrl+c" {
+			return m, tea.Sequence(m.pic.Close(), tea.Quit)
+		}
+		cmds = append(cmds, m.handleKey(v))
+	case tea.MouseWheelMsg:
+		m.touched = true
+		switch v.Button {
+		case tea.MouseWheelUp:
+			m.wheel(true)
+		case tea.MouseWheelDown:
+			m.wheel(false)
+		}
+	case tea.MouseMotionMsg:
+		m.pointAt(v.X-m.gutter, v.Y)
+		m.drag(v.X-m.gutter, v.Button)
+	case tea.MouseClickMsg:
+		m.touched = true
+		m.pointAt(v.X-m.gutter, v.Y)
+		m.grab(v.X-m.gutter, v.Y-headerRows, v.Button)
+	case tea.MouseReleaseMsg:
+		m.dragging = false
+	case tea.WindowSizeMsg:
+		m.width, m.height = v.Width, v.Height
+		m.gutter = 0
+		if m.width >= minGutterTerminal {
+			m.gutter = gutterWidth + 1
+		}
+		cmds = append(cmds, m.pic.SetSize(max(0, m.width-m.gutter), max(0, m.height-headerRows-helpRows)))
+	case frameMsg:
+		cmds = append(cmds, m.handleFrame(v))
+	}
+	cmds = append(cmds, m.pic.Update(msg))
+	// A change of the picture's size or mode needs a picture of the new size.
+	if g := m.pic.RasterGeometry(); g != m.geometry {
+		m.geometry = g
+		m.request++
+	}
+	// A taller picture, or another screen, may leave fewer rows to scroll.
+	if top := min(m.top, m.maxTop()); top != m.top {
+		m.top = top
+		m.request++
+	}
+	cmds = append(cmds, m.start())
+	return m, tea.Batch(cmds...)
+}
+
+// rows is how many rows the screen has in all: threads, or depths.
+func (m *Model) rows() int {
+	return len(m.order)
+}
+
+// maxTop is the furthest the rows scroll: the last one on the bottom row of
+// the picture.
+func (m *Model) maxTop() int {
+	return max(0, m.rows()-m.geometry.Cells.Y)
+}
+
+// scroll moves the rows by delta, as far as they go.
+func (m *Model) scroll(delta int) {
+	if top := min(max(m.top+delta, 0), m.maxTop()); top != m.top {
+		m.top = top
+		m.request++
+	}
+}
+
+// show makes w the window, and asks for a new picture if it changed, or if
+// the last one asked for failed: a key that moves nothing then tries again.
+func (m *Model) show(w view.Window) {
+	if w != m.win || m.failed == m.request {
+		m.win = w
+		m.request++
+	}
+}
+
+// style is the engine's style: the groups' colours, and in the overview
+// waiting hidden or shown.
+func (m *Model) style() ntspanmap.Style {
+	return m.paint.Style(m.hideWaiting && m.screen == overviewScreen)
+}
+
+// tooSmall reports whether the terminal has no room for a picture.
+func (m *Model) tooSmall() bool {
+	c := m.geometry.Cells
+	return m.width > 0 && (c.X < view.MinCols || c.Y < 1)
+}
+
+// start launches a render of what should be on screen, unless that is there
+// already, was tried and failed, a render is running, nothing can be drawn,
+// or there is no picture area.
+func (m *Model) start() tea.Cmd {
+	g := m.geometry
+	switch {
+	case m.inflight, m.fatal != nil, g.Pixels.X <= 0, g.Pixels.Y <= 0, m.tooSmall():
+		return nil
+	case m.on != nil && m.on.request == m.request, m.failed == m.request:
+		return nil
+	}
+	pixels := view.Snap(g.Cells, g.Pixels)
+	v, err := view.Rows(m.win, -int64(m.top), g.Cells, pixels)
+	if err != nil {
+		m.err, m.failed = err, m.request
+		return nil
+	}
+	m.inflight = true
+	f := frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, thread: m.thread, top: m.top, gen: m.sceneGen}
+	sc, style, spans, layers, gen := m.scene, m.style(), m.spans, m.paint.Layers, m.gen
+	return func() tea.Msg {
+		ctx := context.Background()
+		if sc == nil {
+			var err error
+			if sc, err = view.NewScene(ctx, pixels); err != nil {
+				f.err, f.fatal = err, true
+				return f
+			}
+			f.gen = 0
+		}
+		f.scene = sc
+		if f.gen != gen {
+			f.gen = 0
+			if f.err = sc.SetSpans(spans, layers); f.err != nil {
+				return f
+			}
+			f.gen = gen
+		}
+		f.img, f.err = sc.Render(ctx, pixels, v, style)
+		return f
+	}
+}
+
+// handleFrame takes a render's result. A picture for what is still asked
+// for goes on screen. A failure of that is reported, and the request is not
+// tried again; the next one is. A result for something no longer asked for
+// is dropped: Update starts the render of what is asked for now. Only having
+// no scene is final.
+func (m *Model) handleFrame(f frameMsg) tea.Cmd {
+	m.inflight = false
+	if f.scene != nil {
+		m.scene, m.sceneGen = f.scene, f.gen
+	}
+	switch {
+	case f.fatal:
+		m.fatal = f.err
+		return nil
+	case f.request != m.request || f.geometry != m.geometry:
+		return nil
+	case f.err != nil:
+		m.err, m.failed = f.err, f.request
+		return nil
+	}
+	m.err = nil
+	m.on = &frame{request: f.request, geometry: f.geometry, pixels: f.pixels, view: f.view, screen: f.screen, thread: f.thread, top: f.top}
+	// The mouse has not moved, but what is under it has changed.
+	m.hover = m.describe()
+	return m.pic.SetImageImmutableFor(f.img, f.geometry)
+}
+
+// pointAt notes the terminal cell the mouse is over.
+func (m *Model) pointAt(cellX, cellY int) {
+	m.mouse, m.hasMouse = image.Pt(cellX, cellY), true
+	m.hover = m.describe()
+}
+
+// under returns the cell of the picture on screen that the mouse is over.
+func (m *Model) under() (cellX, cellY int, ok bool) {
+	if m.on == nil || !m.hasMouse {
+		return 0, 0, false
+	}
+	cells := m.on.geometry.Cells
+	cellX, cellY = m.mouse.X, m.mouse.Y-headerRows
+	if cellX < 0 || cellX >= cells.X || cellY < 0 || cellY >= cells.Y || m.on.pixels.X <= 0 || m.on.pixels.Y <= 0 {
+		return 0, 0, false
+	}
+	return cellX, cellY, true
+}
+
+// describe says what the profile holds under the mouse, in the picture on
+// screen.
+func (m *Model) describe() string {
+	cellX, cellY, ok := m.under()
+	if !ok {
+		return ""
+	}
+	x0, x1, _, _ := view.CellRect(m.on.view, cellX, cellY, m.on.geometry.Cells, m.on.pixels)
+	return m.describeOverview(m.on.top+cellY, x0, x1)
+}
+
+// status is the end of the title: why there is no picture, how long loading
+// took, or the part of the profile that is shown.
+func (m *Model) status() string {
+	switch {
+	case m.fatal != nil:
+		return "error: " + m.fatal.Error()
+	case m.err != nil && m.failed == m.request:
+		return "error: " + m.err.Error()
+	case !m.touched && m.loaded > 0:
+		return "loaded in " + view.Clock(uint64(m.loaded))
+	case m.win != m.whole:
+		return view.Clock(m.win.X0-m.whole.FileX0) + " to " + view.Clock(m.win.X0+m.win.Span-m.whole.FileX0)
+	}
+	return ""
+}
+
+var (
+	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("13"))
+	dimStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	nameStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))
+)
+
+// clip cuts s to width cells.
+func clip(s string, width int) string {
+	return ansi.Truncate(s, max(width, 0), "…")
+}
+
+func (m *Model) View() tea.View {
+	if m.tooSmall() {
+		v := tea.NewView(ansi.Truncate("flamingo: the terminal is too small", m.width, ""))
+		v.AltScreen = true
+		return v
+	}
+	subject := fmt.Sprintf("%d threads", len(m.order))
+	title := titleStyle.Render("flamingo") + clip(fmt.Sprintf("  %s  %s  %s  %s", m.name, subject, view.Clock(m.whole.Span), m.status()), m.width-len("flamingo"))
+
+	// What is under the mouse on the left, and the legend on the right,
+	// which keeps its place whatever the detail says.
+	detail := m.hover
+	if detail == "" {
+		detail = "move the mouse over the picture to see what is there"
+	}
+	legend := m.legend(m.legendRoom())
+	room := m.width - lipgloss.Width(legend) - 2
+	if legend == "" {
+		room = m.width
+	}
+	detailLine := dimStyle.Render(clip(detail, room))
+	if legend != "" {
+		detailLine += strings.Repeat(" ", max(m.width-lipgloss.Width(detailLine)-lipgloss.Width(legend), 2)) + legend
+	}
+
+	cells := m.geometry.Cells
+	body := view.Compose(m.pic, cells, nil)
+	if m.gutter > 0 {
+		labels := m.gutterLabels()
+		rows := strings.Split(body, "\n")
+		for r := range rows {
+			label := ""
+			if r < len(labels) {
+				label = labels[r]
+			}
+			pad := strings.Repeat(" ", max(gutterWidth-lipgloss.Width(label), 0))
+			rows[r] = dimStyle.Render(pad+label) + " " + rows[r]
+		}
+		body = strings.Join(rows, "\n")
+	}
+	v := tea.NewView(title + "\n" + detailLine + "\n" + body + "\n" + dimStyle.Render(clip(m.helpLine(), m.width)))
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeAllMotion
+	return v
+}
+
+// legendRoom is the cells the legend may take: a little over half the line,
+// so that what is under the mouse has the rest.
+func (m *Model) legendRoom() int { return m.width * 55 / 100 }
+
+// legend names the groups beside their colours, in at most width cells:
+// waiting first, then as many of the rest as fit, and how many more there
+// are. A group that is hidden is struck through.
+func (m *Model) legend(width int) string {
+	names := m.grouping.Names
+	entries := make([]string, len(names))
+	for g, name := range names {
+		c := m.paint.Colors[g]
+		swatch := lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))).Render("■")
+		label := nameStyle
+		if m.hideWaiting && profile.GroupID(g) == m.grouping.Waiting {
+			label = label.Strikethrough(true).Faint(true)
+		}
+		entries[g] = swatch + " " + label.Render(name)
+	}
+	// The most groups that fit, with the count of the rest after them.
+	for n := len(entries); n > 0; n-- {
+		legend := strings.Join(entries[:n], "  ")
+		if n < len(entries) {
+			legend += dimStyle.Render(fmt.Sprintf("  +%d more", len(entries)-n))
+		}
+		if lipgloss.Width(legend) <= width {
+			return legend
+		}
+	}
+	return ""
+}
+
+// gutterLabels is what is written left of each row of the picture on
+// screen.
+func (m *Model) gutterLabels() []string {
+	top := m.top
+	if m.on != nil {
+		top = m.on.top
+	}
+	return m.overviewLabels(top)
+}

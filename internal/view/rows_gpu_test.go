@@ -89,3 +89,29 @@ func TestASceneWithNoSpansSaysSo(t *testing.T) {
 		t.Fatalf("Render with no spans: %v, want ErrNoSpans", err)
 	}
 }
+
+// A scene with no spans at all, a thread none of whose samples has a stack,
+// draws the background.
+func TestASceneOfNoSpansDrawsTheBackground(t *testing.T) {
+	ctx := context.Background()
+	cells, pixels := image.Pt(8, 2), image.Pt(64, 32)
+	sc, err := NewScene(ctx, pixels)
+	if err != nil {
+		t.Fatalf("no scene: %v", err)
+	}
+	defer sc.Close()
+	if err := sc.SetSpans(nil, []ntspanmap.LayerSpec{{Group: 0}}); err != nil {
+		t.Fatalf("SetSpans of no spans: %v", err)
+	}
+	v, err := Rows(Whole(0, 1000), 0, cells, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := sc.Render(ctx, pixels, v, ntspanmap.Style{Mode: ntspanmap.ModeOverlay})
+	if err != nil {
+		t.Fatalf("Render of no spans: %v", err)
+	}
+	if c := img.NRGBAAt(32, 16); c.R > 30 || c.G > 30 || c.B > 30 || c.A != 255 {
+		t.Fatalf("the picture of no spans is %v in the middle, want the background", c)
+	}
+}
