@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Command slice cuts a small, scrubbed test fixture out of a Firefox
 // Profiler JSON file that Chronon wrote: the busiest threads, the first part
 // of the capture, only the table rows those samples reach, and nothing of

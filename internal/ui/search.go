@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -9,7 +12,7 @@ import (
 	"github.com/rivo/uniseg"
 	"nimbleterminal.dev/ntconsole"
 
-	"flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/profile"
 )
 
 // newInput is the line a search is typed on, in place of the keys. It is

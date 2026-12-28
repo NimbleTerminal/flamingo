@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package profile_test
 
 import (
@@ -5,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	. "flamingo/internal/profile"
+	. "nimbleterminal.dev/flamingo/internal/profile"
 )
 
 func TestMatchIsAPlainSubstringIgnoringCase(t *testing.T) {

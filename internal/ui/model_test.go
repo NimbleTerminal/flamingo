@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -13,9 +16,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"nimbleterminal.dev/ntspanmap"
 
-	"flamingo/internal/ffprofile"
-	"flamingo/internal/profile"
-	"flamingo/internal/view"
+	"nimbleterminal.dev/flamingo/internal/ffprofile"
+	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/view"
 )
 
 // readProfile reads a fixture, with pieces of its text replaced first:

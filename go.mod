@@ -1,4 +1,4 @@
-module flamingo
+module nimbleterminal.dev/flamingo
 
 go 1.27.0
 

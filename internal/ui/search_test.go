@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -7,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/profile"
 )
 
 // search types a query after / and presses Enter.

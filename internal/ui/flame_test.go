@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -7,8 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"flamingo/internal/profile"
-	"flamingo/internal/view"
+	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/view"
 )
 
 func TestShortName(t *testing.T) {

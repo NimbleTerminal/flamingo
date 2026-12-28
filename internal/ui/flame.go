@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -6,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"flamingo/internal/profile"
-	"flamingo/internal/view"
+	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/view"
 )
 
 // minLabel is the fewest cells a box has for its name to be written in it:

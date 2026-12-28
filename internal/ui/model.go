@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -18,8 +21,8 @@ import (
 	"nimbleterminal.dev/ntpicture"
 	"nimbleterminal.dev/ntspanmap"
 
-	"flamingo/internal/profile"
-	"flamingo/internal/view"
+	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/view"
 )
 
 // ErrNoSamples is what New returns for a profile in which no thread has a

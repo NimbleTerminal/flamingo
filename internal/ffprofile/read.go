@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package ffprofile reads a profile in the Firefox Profiler's processed
 // format, which Chronon writes with --format gecko.
 package ffprofile
@@ -14,7 +17,7 @@ import (
 	"strings"
 	"unicode"
 
-	"flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/profile"
 )
 
 // ErrFormat is wrapped by every error that says the input is not a profile

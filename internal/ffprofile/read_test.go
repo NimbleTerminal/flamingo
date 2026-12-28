@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ffprofile
 
 import (
@@ -9,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/profile"
 )
 
 const ms = uint64(1_000_000)

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package profile_test
 
 import (
@@ -6,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"flamingo/internal/ffprofile"
-	. "flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/ffprofile"
+	. "nimbleterminal.dev/flamingo/internal/profile"
 )
 
 const ms = uint64(1_000_000)

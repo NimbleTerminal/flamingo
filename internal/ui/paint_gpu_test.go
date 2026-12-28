@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 //go:build webgpu
 
 package ui
@@ -10,8 +13,8 @@ import (
 
 	"nimbleterminal.dev/ntspanmap"
 
-	"flamingo/internal/profile"
-	"flamingo/internal/view"
+	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/view"
 )
 
 // near reports whether a pixel is a colour, within 8 in each channel.

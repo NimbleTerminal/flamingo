@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Command flamingo shows a recorded profile in a terminal: every thread over
 // time, and one thread's flame chart.
 //
@@ -18,8 +21,8 @@ import (
 
 	booba "nimbleterminal.dev/booba"
 
-	"flamingo/internal/ffprofile"
-	"flamingo/internal/ui"
+	"nimbleterminal.dev/flamingo/internal/ffprofile"
+	"nimbleterminal.dev/flamingo/internal/ui"
 )
 
 // version is what -version prints. It is an exploration: there are no

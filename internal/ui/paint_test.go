@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 package ui
 
 import (
@@ -7,8 +10,8 @@ import (
 	"reflect"
 	"testing"
 
-	"flamingo/internal/ffprofile"
-	"flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/ffprofile"
+	"nimbleterminal.dev/flamingo/internal/profile"
 	"nimbleterminal.dev/ntspanmap"
 )
 

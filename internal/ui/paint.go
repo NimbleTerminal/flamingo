@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package ui is the program on screen: the thread overview, a thread's flame
 // chart, and the search, as a Bubble Tea model.
 package ui
@@ -9,7 +12,7 @@ import (
 
 	"nimbleterminal.dev/ntspanmap"
 
-	"flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/profile"
 )
 
 // MaxColoured is how many groups have a colour of their own, besides

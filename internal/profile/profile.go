@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Neomantra Corp.
+// SPDX-License-Identifier: MIT
+
 // Package profile is a recorded profile and what the pictures are made
 // from: the time each sample covers, the groups that colour it, a thread's
 // bars and flame boxes, and a search. It knows nothing of files, GPUs or
