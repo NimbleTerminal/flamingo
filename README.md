@@ -97,9 +97,9 @@ thread was not sampled there, and nothing is known of it.
 
 It needs Go 1.27, a GPU, and for a sharp picture a terminal with the Kitty
 graphics protocol (Ghostty, Kitty); elsewhere the picture is drawn in half
-blocks. So far it has been run only under a terminal recorder, not in a
-terminal window. ntspanmap is used from a checkout beside this one
-(`../ntspanmap`).
+blocks. So far it has been run under a terminal recorder and in a headless
+Chrome, not in a terminal window. ntspanmap is used from a checkout beside
+this one (`../ntspanmap`).
 
     task build      # ./flamingo
     task test       # the tests that need no GPU
@@ -108,3 +108,26 @@ terminal window. ntspanmap is used from a checkout beside this one
 
 `go run ./internal/tools/slice` cuts a small, scrubbed test fixture out of a
 real capture.
+
+## In a browser
+
+The same program runs in a browser tab, in
+[booba](https://github.com/NimbleTerminal/booba)'s terminal, drawing with
+WebGPU:
+
+    task serve-site     # builds web/ and serves it at http://127.0.0.1:8000/
+
+The page opens a profile you choose from your disk, or drop on it, or a small
+sample. The file is read in the tab and handed to the program
+(`cmd/flamingo/open_js.go`); it is sent nowhere. It needs a browser with
+WebGPU (a current Chrome, Edge or Safari) and Node for the build's checks.
+
+    task wasm           # compile and vet for js/wasm
+    task test-wasm      # the tests under Node
+    task check-site     # the browser build, headless: no picture there
+
+Only `web/index.html`, `site.css` and `site.js` are kept in the repository;
+the rest of `web/` is built.
+
+The search line is `ntconsole`'s editor, not the Bubbles text input: that one
+brings in a clipboard module that does not build for a browser. Keep it out.

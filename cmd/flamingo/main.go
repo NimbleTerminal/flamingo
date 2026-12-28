@@ -5,16 +5,18 @@
 //
 // The profile is Firefox Profiler JSON, gzipped or not, as Chronon writes
 // with --format gecko.
+//
+// Built for a browser (GOOS=js GOARCH=wasm) it is the same program in the
+// page's terminal, and the profile is one the page hands it (open_js.go).
 package main
 
 import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
+	booba "nimbleterminal.dev/booba"
 
 	"flamingo/internal/ffprofile"
 	"flamingo/internal/ui"
@@ -41,6 +43,7 @@ func main() {
 	}
 	if err := run(flag.Arg(0)); err != nil {
 		fmt.Fprintln(os.Stderr, "flamingo:", err)
+		failed(err)
 		os.Exit(1)
 	}
 }
@@ -49,21 +52,22 @@ func main() {
 // over, so that a file that cannot be shown is one line in the shell.
 func run(path string) error {
 	started := time.Now()
-	f, err := os.Open(path)
+	f, name, err := open(path)
 	if err != nil {
 		return err
 	}
 	p, err := ffprofile.Read(f)
 	f.Close()
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
-	m, err := ui.New(p, filepath.Base(path))
+	m, err := ui.New(p, name)
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	defer m.Close()
 	m.Loaded(time.Since(started))
-	_, err = tea.NewProgram(m).Run()
-	return err
+	// booba runs the program in a terminal, or built for a browser in the
+	// page's.
+	return booba.Run(m)
 }

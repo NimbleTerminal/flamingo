@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>flamingo · a profile viewer in a terminal</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header><a class="brand" href="./">flamingo<span>A recorded profile, drawn on the GPU in a terminal.</span></a></header>
+  <main>
+    <nav aria-label="Profiles">
+      <label id="choose" tabindex="0"><strong>Open a profile…</strong><span>Firefox Profiler JSON, gzipped or not, as Chronon writes with <code>--format gecko</code>. Or drop a file anywhere on the page. It is read in this tab and sent nowhere.</span><input id="file" type="file" accept=".json,.gz,.gecko,application/json,application/gzip" hidden></label>
+      <a id="sample" href="?sample"><strong>The sample</strong><span>Three threads of <code>gofmt</code> over 600 ms: a small slice of a real capture.</span></a>
+    </nav>
+    <section class="demo" aria-label="The viewer">
+      <div class="toolbar"><h1 id="title">No profile yet</h1><span><a id="restart" href="./">Another profile ↻</a></span></div>
+      <div class="stage">
+        <div class="terminal-frame">
+          <div id="terminal"></div>
+          <div id="loading"><label for="loading-bar">Downloading the viewer</label><progress id="loading-bar"></progress><span id="loading-percent"></span></div>
+        </div>
+      </div>
+      <p id="status" role="status">Choose a profile, or the sample.</p>
+      <p id="help">Click the terminal to focus. + and − zoom in time, as does the wheel · ← and → move, and so does dragging the picture · ↑ and ↓ scroll the rows · 0 shows everything · Enter or a click on a thread opens its flame chart, and Esc goes back · / searches by function name · w hides waiting · move the mouse over the picture to see what is there.</p>
+      <p id="needs">The picture is drawn with WebGPU in this tab: it needs a browser that has it (a current Chrome, Edge or Safari), on HTTPS or localhost.</p>
+    </section>
+  </main>
+  <footer>
+    <span>Runs with <a href="https://github.com/NimbleTerminal/booba">booba</a> and <a href="https://github.com/NimbleTerminal/ntwebterm">ntwebterm</a>, and draws with <a href="https://github.com/NimbleTerminal/ntspanmap">ntspanmap</a>. The same program runs in a terminal: <code>flamingo profile.json</code>.</span>
+  </footer>
+  <script src="wasm_exec.js"></script>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

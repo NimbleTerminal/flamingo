@@ -28,9 +28,53 @@ tasks:
       - go vet ./...
       - go vet -tags webgpu ./...
 
+  wasm:
+    desc: Compile and vet for a browser (js/wasm)
+    env:
+      CGO_ENABLED: '0'
+      GOOS: js
+      GOARCH: wasm
+    cmds:
+      - go vet ./...
+      - go build -o /dev/null ./cmd/flamingo
+
+  test-wasm:
+    desc: Run the tests under Node js/wasm (no WebGPU there)
+    env:
+      CGO_ENABLED: '0'
+      GOOS: js
+      GOARCH: wasm
+    cmds:
+      - 'go test -count=1 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...'
+
+  build-site:
+    desc: Build the browser page into web/ (the viewer, the sample, and booba's terminal)
+    cmds:
+      - mkdir -p web/demos
+      - GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -o web/demos/flamingo.wasm ./cmd/flamingo
+      - cp testdata/chronon-slice.json web/demos/sample.json
+      - printf '{"flamingo.wasm":%s}\n' "$(wc -c < web/demos/flamingo.wasm | tr -d ' ')" > web/demos/sizes.json
+      - rm -rf web/booba web/ghostty-web web/ntwebterm
+      - go tool booba-assets --no-index web
+      - task: check-site
+
+  check-site:
+    desc: Check the page's script, and run the browser build headless in Node (no WebGPU there)
+    cmds:
+      - node --check web/site.js
+      - node scripts/smoke-site.mjs
+      - node scripts/smoke-site.mjs --bad
+
+  serve-site:
+    desc: Build and serve the browser page at http://127.0.0.1:8000/ (this machine only)
+    cmds:
+      - task: build-site
+      - python3 -m http.server 8000 --bind 127.0.0.1 --directory web
+
   ci:
-    desc: Vet, test and build
+    desc: Vet, test, build, and compile for a browser
     cmds:
       - task: vet
       - task: test
       - task: build
+      - task: wasm
