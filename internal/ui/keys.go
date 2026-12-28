@@ -41,14 +41,23 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 		m.scroll(max(m.geometry.Cells.Y, 1))
 	case "w":
 		m.hideWaiting = !m.hideWaiting
-		m.request++
+		if m.screen == overviewScreen { // a flame chart keeps its waiting boxes
+			m.request++
+		}
+	case "enter":
+		m.openThread(m.rowUnderMouse())
+	case "esc", "backspace":
+		m.back()
 	}
 	return nil
 }
 
 // helpLine is the keys.
 func (m *Model) helpLine() string {
-	return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  q quit"
+	if m.screen == flameScreen {
+		return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  esc threads  q quit"
+	}
+	return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  enter/click open a thread  q quit"
 }
 
 // grab starts a drag when the left button goes down on a cell of the
@@ -56,7 +65,17 @@ func (m *Model) helpLine() string {
 func (m *Model) grab(cellX, cellY int, button tea.MouseButton) {
 	cells := m.geometry.Cells
 	m.dragging = button == tea.MouseLeft && cellX >= 0 && cellX < cells.X && cellY >= 0 && cellY < cells.Y
-	m.dragFrom, m.dragWin = cellX, m.win
+	m.dragFrom, m.dragWin, m.dragRow, m.dragMoved = cellX, m.win, cellY, false
+}
+
+// release ends a drag. A press and a release with no move between them is a
+// click, which on a thread's row of the overview opens the thread.
+func (m *Model) release() {
+	clicked := m.dragging && !m.dragMoved
+	m.dragging = false
+	if clicked && m.screen == overviewScreen && m.on != nil && m.on.screen == overviewScreen {
+		m.openThread(m.on.top + m.dragRow)
+	}
 }
 
 // drag pans the window as the pointer moves with the button held: by the
@@ -69,6 +88,7 @@ func (m *Model) drag(cellX int, button tea.MouseButton) {
 	case button != tea.MouseLeft:
 		m.dragging = false
 	default:
+		m.dragMoved = m.dragMoved || cellX != m.dragFrom
 		m.show(m.dragWin.Dragged(cellX-m.dragFrom, m.geometry.Cells.X))
 	}
 }

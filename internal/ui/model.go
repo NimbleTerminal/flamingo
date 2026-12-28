@@ -100,8 +100,13 @@ type Model struct {
 	win         view.Window
 	top         int
 	hideWaiting bool
-	// The flame chart's thread, an index into p.Threads.
-	thread int
+	// The flame chart: its thread, an index into p.Threads, the thread's
+	// boxes, and the row the overview was at, to return to.
+	thread   int
+	boxes    []profile.Box
+	savedTop int
+	// texts is the names written over the picture on screen.
+	texts []view.Text
 
 	// spans is what the scene should draw, and gen counts its changes: a
 	// scene's map takes its spans once, so new spans, for another screen or
@@ -113,9 +118,11 @@ type Model struct {
 
 	// A drag: while the left button is held down on the picture, the
 	// window follows the pointer from where each was at the press.
-	dragging bool
-	dragFrom int         // the picture's cell the button went down in
-	dragWin  view.Window // the window then
+	dragging  bool
+	dragFrom  int         // the picture's cell the button went down in
+	dragRow   int         // and its row
+	dragWin   view.Window // the window then
+	dragMoved bool        // whether the pointer has left that cell's column
 	// now is the clock, which a test replaces, and wheeled when the last
 	// wheel event came.
 	now     func() time.Time
@@ -246,7 +253,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pointAt(v.X-m.gutter, v.Y)
 		m.grab(v.X-m.gutter, v.Y-headerRows, v.Button)
 	case tea.MouseReleaseMsg:
-		m.dragging = false
+		m.release()
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
 		m.gutter = 0
@@ -274,6 +281,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // rows is how many rows the screen has in all: threads, or depths.
 func (m *Model) rows() int {
+	if m.screen == flameScreen {
+		return m.depthsOnScreen()
+	}
 	return len(m.order)
 }
 
@@ -377,6 +387,7 @@ func (m *Model) handleFrame(f frameMsg) tea.Cmd {
 	}
 	m.err = nil
 	m.on = &frame{request: f.request, geometry: f.geometry, pixels: f.pixels, view: f.view, screen: f.screen, thread: f.thread, top: f.top}
+	m.texts = m.names()
 	// The mouse has not moved, but what is under it has changed.
 	m.hover = m.describe()
 	return m.pic.SetImageImmutableFor(f.img, f.geometry)
@@ -409,6 +420,16 @@ func (m *Model) describe() string {
 		return ""
 	}
 	x0, x1, _, _ := view.CellRect(m.on.view, cellX, cellY, m.on.geometry.Cells, m.on.pixels)
+	switch {
+	case m.on.screen != m.screen:
+		// The picture on screen is of the screen just left.
+		return ""
+	case m.on.screen == flameScreen:
+		if m.on.thread != m.thread {
+			return ""
+		}
+		return m.describeFlame(m.on.top+cellY, x0, x1)
+	}
 	return m.describeOverview(m.on.top+cellY, x0, x1)
 }
 
@@ -446,6 +467,10 @@ func (m *Model) View() tea.View {
 		return v
 	}
 	subject := fmt.Sprintf("%d threads", len(m.order))
+	if m.screen == flameScreen {
+		th := m.p.Threads[m.thread]
+		subject = fmt.Sprintf("thread %s %d", th.Name, th.TID)
+	}
 	title := titleStyle.Render("flamingo") + clip(fmt.Sprintf("  %s  %s  %s  %s", m.name, subject, view.Clock(m.whole.Span), m.status()), m.width-len("flamingo"))
 
 	// What is under the mouse on the left, and the legend on the right,
@@ -465,7 +490,7 @@ func (m *Model) View() tea.View {
 	}
 
 	cells := m.geometry.Cells
-	body := view.Compose(m.pic, cells, nil)
+	body := view.Compose(m.pic, cells, m.texts)
 	if m.gutter > 0 {
 		labels := m.gutterLabels()
 		rows := strings.Split(body, "\n")
@@ -523,6 +548,9 @@ func (m *Model) gutterLabels() []string {
 	top := m.top
 	if m.on != nil {
 		top = m.on.top
+	}
+	if m.screen == flameScreen {
+		return m.flameLabels(top)
 	}
 	return m.overviewLabels(top)
 }
