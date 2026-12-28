@@ -1,58 +1,89 @@
-# flamingo
+# flamingo — A profile viewer for terminals & browsers, drawn on the GPU
 
-A terminal viewer for recorded profiles, drawn on the GPU with
-[ntspanmap](https://nimbleterminal.dev/ntspanmap). It shows every thread of a
-profile over time, one thread's flame chart with the functions' names in the
-boxes, and where a function you search for was running.
+<p>
+    <a href="https://pkg.go.dev/nimbleterminal.dev/flamingo"><img src="https://pkg.go.dev/badge/nimbleterminal.dev/flamingo.svg" alt="Go Reference"></a>
+    <a href="https://github.com/NimbleTerminal/flamingo/actions/workflows/ci.yml"><img src="https://github.com/NimbleTerminal/flamingo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="./LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+    <a href="./CODE_OF_CONDUCT.md"><img src="https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg" alt="Code Of Conduct"></a>
+</p>
 
-It is an exploration: small, and expected to change.
+Open a recorded profile and see, by looking and moving around, which threads
+were busy when and what one of them was doing. `flamingo`
+(`nimbleterminal.dev/flamingo`) draws with
+[ntspanmap](https://github.com/NimbleTerminal/ntspanmap), a GPU span-map
+engine, and is the same program in a terminal and, built for
+`GOOS=js GOARCH=wasm`, in a browser tab.
 
-    flamingo profile.json
+- **The overview** has a row for each thread, the busiest first, and time
+  across. A row is coloured by what the thread was in: a Go function's
+  package, or for other code the file it is from.
+- **A thread's flame chart** has a row for each depth of the stack, the root
+  at the top. A box is one function for as long as it stays on the stack,
+  with its name where it fits.
+- **A search** by function name dims everything else on both, and says how
+  many functions match and what share of the sampled time they are on the
+  stack for.
 
-## Making a profile
+It reads Firefox Profiler JSON, which
+[Chronon](https://github.com/hudson-trading/chronon) writes. It is an
+exploration: small, and expected to change.
 
-flamingo reads Firefox Profiler JSON ("processed profile", version 57),
-gzipped or not. [Chronon](https://github.com/hudson-trading/chronon) writes
-it:
+[**Try it in your browser →**](https://nimbleterminal.github.io/flamingo/) · [Guide](./GUIDE.md) · [Changelog](./CHANGELOG.md) · [Architecture & Invariants](./AGENTS.md)
 
-    chronon run --format gecko -o profile.json -- your-program
-    chronon replay profile.bin -f gecko -o profile.json
+<p>
+  <a href="https://nimbleterminal.github.io/flamingo/"><img src="docs/media/demo.gif" alt="flamingo in a terminal on three threads of gofmt: the overview, every group's colour, the overview without waiting, one thread's flame chart with names in its boxes, zoomed, searched for printer, and back" width="840"></a>
+</p>
 
-Record without `--gecko-skip-idle`. That option leaves out the samples of
-idle threads, and the viewer cannot tell that they are missing.
+The recording is flamingo in a terminal on its sample, three threads of
+`gofmt` over 600 ms cut from a real capture.
 
-Only Chronon's output has been tried. A file in another version of the
-format, or of another shape, is refused with a line that says what was found.
+## Install
 
-## The two screens
+flamingo uses ntspanmap from a checkout beside it, until ntspanmap has a
+release to require. Clone both into one directory and build:
 
-**The overview** has a row for each thread, the busiest first, and time
-across. A thread's row is coloured by the group of the function it was in:
-a Go function's package, or for other code the file it is from.
+```sh
+git clone https://github.com/NimbleTerminal/ntspanmap
+git clone https://github.com/NimbleTerminal/flamingo
+cd flamingo
+task build        # or: go build -o flamingo ./cmd/flamingo
+```
 
-**The flame chart** of one thread has a row for each depth of the stack, the
-root at the top. A box is one function for as long as it stays on the stack,
-in its group's colour, with its name where it fits.
+It needs Go 1.27 and a GPU. For a sharp picture the terminal needs the Kitty
+graphics protocol ([Ghostty](https://ghostty.org),
+[Kitty](https://sw.kovidgoyal.net/kitty/)); elsewhere the picture is drawn in
+half blocks.
 
-The groups with the most time have their own colours; the rest are `other`.
-A group has the same colour on both screens. The legend names as many as fit
-beside what is under the mouse, and `g` gives it lines of its own for all of
-them. The line under the title also names the group of what is under the
-mouse.
+## Status
 
-Zoomed out, one column of the picture is longer than many samples. A column
-of a row is then drawn in one group's colour, not a mix: what matches the
-search if anything there does, and otherwise whichever group has the most
-time there. So a thread that mostly waits looks as if it only waits until you
-zoom in, or hide waiting with `w`.
+Version 0.1.0 is not released, and everything may change.
 
-`waiting (by name)` is a guess. A thread is taken to be waiting, not working,
-when the function at the end of its stack is one of a short list of names that
-a parked thread sits in (`runtime.futex`, `runtime.epollwait`, `futex`, and
-the like; the list is in `internal/profile/group.go`). The profile's own
-record of what a thread was doing is not read.
+- **One input.** Firefox Profiler "processed profile" JSON, version 57,
+  gzipped or not. Only Chronon's output has been tried; a file of another
+  version or shape is refused with a line that says what was found.
+- **Where it has been run.** Under a terminal recorder, and in a headless
+  Chrome with WebGPU. It has not yet been tried by hand in a terminal
+  window, nor in Safari or Edge.
+- **Waiting is a guess.** See [Known limitations](#known-limitations).
 
-## Keys
+## Quickstart
+
+Make a profile with Chronon, without `--gecko-skip-idle` (that option leaves
+out the samples of idle threads, and the viewer cannot tell they are
+missing):
+
+```sh
+chronon run --format gecko -o profile.json -- your-program
+chronon replay profile.bin -f gecko -o profile.json    # from a recording
+```
+
+Open it:
+
+```sh
+flamingo profile.json
+task run                    # the sample in this repository
+task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
+```
 
 | Key | What it does |
 | --- | --- |
@@ -67,70 +98,114 @@ record of what a thread was doing is not read.
 | `g` | show the whole legend, every group, on lines of its own; again to fold it |
 | `q` | quit |
 
-A search is plain text, matched anywhere in a function's name, whatever the
-case. On the flame chart the boxes of matching functions keep their colour
-and the rest are dimmed. On the overview a thread keeps its colour wherever a
-matching function was anywhere on its stack. The title says how many
-functions match and what share of all the sampled time has one on the stack.
-`/` and `Enter` with nothing typed clears it.
+The line under the title says what is under the mouse, and its group. The
+[guide](./GUIDE.md) goes through each screen.
 
-The line under the title says what is under the mouse.
+In a browser the page opens a profile you choose from your disk, or drop on
+it, or the sample. The file is read in the tab and handed to the program; it
+is sent nowhere.
 
-## What a row of the overview means
+## How it works
+
+| Part | What it does |
+| --- | --- |
+| `internal/ffprofile` | Reads the JSON into threads, functions, stacks and samples. Refuses what it does not know |
+| `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search. No GPU and no terminal |
+| `internal/view` | The window of time, the GPU scene, a view with a row for each terminal row, and where names go over the picture |
+| `internal/ui` | The program: a Bubble Tea model with the two screens, the legend and the search |
+| `cmd/flamingo` | Reads the file, or in a browser takes it from the page, and runs the program |
+| `web/`, `scripts/` | The browser page, and its checks |
 
 A profile says when each sample was taken, not how long it stands for. A
-sample is drawn until the next one on its thread, unless the two are too far
-apart: more than five sampling intervals, or for two samples with the same
-stack, which Chronon may have merged out of a longer run, more than five
-times what their counts allow. Then the time between them is left empty: the
-thread was not sampled there, and nothing is known of it.
+sample is drawn until the next one on its thread unless the two are too far
+apart; then the time between is left empty, because nothing is known of it
+([guide](./GUIDE.md#7-how-long-a-sample-lasts)).
 
-## What it does not do
+The picture is the engine's: flamingo hands ntspanmap spans, one layer for
+each group and one more for its dimmed twin, and the GPU adds them up and
+colours them. Names are terminal text written over the picture's cells.
+Zoomed out, a column of the picture is longer than many samples, so each
+column of a row is drawn in one group's colour
+([guide](./GUIDE.md#8-one-colour-to-a-column)).
 
-- Live profiles, or control of the profiler.
-- Chronon's binary format, or its query index.
-- Merged views: a flame graph of all time, top functions, callers and
-  callees, a difference of two profiles.
-- Python's states (the GIL, garbage collection, exceptions) and the
-  profile's markers.
-- Profiles too large to hold in memory. A capture of 2 seconds and 61
-  threads is 3 MB and opens in a few hundredths of a second.
+## Testing
 
-## Building and testing
+```sh
+task ci           # everything CI runs: format, modules, lint, vet, tests, the browser page, notices, build, fuzz
+task test-gpu     # every test, including those that draw (needs a GPU)
+task fuzz         # the fuzz targets, 2 s each; DURATION=1m for longer
+```
 
-It needs Go 1.27, a GPU, and for a sharp picture a terminal with the Kitty
-graphics protocol (Ghostty, Kitty); elsewhere the picture is drawn in half
-blocks. So far it has been run under a terminal recorder and in a headless
-Chrome, not in a terminal window. ntspanmap is used from a checkout beside
-this one (`../ntspanmap`).
+CI has no GPU. The tests that draw are behind the `webgpu` build tag: they
+compare pixels the GPU drew with the colours the groups should have, and one
+drives the program's own render loop through a change of screen, a late
+picture and a search. `scripts/smoke-site.mjs` runs the browser build
+headless in Node, where there is no WebGPU.
 
-    task build      # ./flamingo
-    task test       # the tests that need no GPU
-    task test-gpu   # every test, including those that draw
-    task ci         # vet, test, build
+The fuzz targets read any bytes as a profile, make the pictures' data from
+any profile, move the window of time with any run of zooms and drags, lay
+names out over any boxes, and drive the whole program with any run of keys,
+mouse events, pastes and terminal sizes.
 
-`go run ./internal/tools/slice` cuts a small, scrubbed test fixture out of a
-real capture.
+`go run ./internal/tools/slice` cuts a small, scrubbed fixture out of a real
+capture.
 
-## In a browser
+## Known limitations
 
-The same program runs in a browser tab, in
-[booba](https://github.com/NimbleTerminal/booba)'s terminal, drawing with
-WebGPU:
+- **`waiting (by name)` is a guess.** A thread is taken to be waiting, not
+  working, when the function at the end of its stack is one of a short list
+  of names that a parked thread sits in (`runtime.futex`,
+  `runtime.epollwait`, `futex` and the like; the list is in
+  `internal/profile/group.go`). The profile's own record of what a thread
+  was doing is not read.
+- **Groups are by name too.** A name with a dot before any parenthesis is
+  taken for a Go function, so a C symbol such as `do_work.cold` gets a group
+  of its own.
+- **Recorded profiles only.** No live profiles, and no control of the
+  profiler.
+- **No merged views.** No flame graph of all time, top functions, callers
+  and callees, or difference of two profiles.
+- **Python's states** (the GIL, garbage collection, exceptions) and the
+  profile's markers are not read.
+- **The whole file is in memory.** A capture of 2 seconds and 61 threads is
+  3 MB and opens in a few hundredths of a second; ten times that is fine.
+- **Threads past the first screen need the mouse.** `Enter` opens the row
+  the mouse is over, or the top one.
 
-    task serve-site     # builds web/ and serves it at http://127.0.0.1:8000/
+## Open Collaboration
 
-The page opens a profile you choose from your disk, or drop on it, or a small
-sample. The file is read in the tab and handed to the program
-(`cmd/flamingo/open_js.go`); it is sent nowhere. It needs a browser with
-WebGPU (a current Chrome, Edge or Safari) and Node for the build's checks.
+Run `task ci` before submitting changes, and `task test-gpu` on a machine with
+a GPU: CI has none. See [AGENTS.md](./AGENTS.md) for the project's rules and
+invariants.
 
-    task wasm           # compile and vet for js/wasm
-    task test-wasm      # the tests under Node
-    task check-site     # the browser build, headless: no picture there
+Contributions and feedback are welcome. Please follow our
+[Code of Conduct](./CODE_OF_CONDUCT.md).
 
-Only `web/index.html`, `site.css` and `site.js` are kept in the repository;
-the rest of `web/` is built.
+- [Report an issue](https://github.com/NimbleTerminal/flamingo/issues)
+- [Submit a pull request](https://github.com/NimbleTerminal/flamingo/pulls)
 
-The search line is `ntconsole`'s editor, not the Bubbles text input: that one
-brings in a clipboard module that does not build for a browser. Keep it out.
+## Acknowledgements
+
+Draws with [`ntspanmap`](https://github.com/NimbleTerminal/ntspanmap) on the
+[GoGPU organization](https://gogpu.io)'s
+[`wgpu`](https://github.com/gogpu/wgpu) and `naga`. The program uses
+[Charm](https://charm.land)'s Bubble Tea and Lip Gloss,
+[`ntgpuimage`](https://github.com/NimbleTerminal/ntgpuimage),
+[`ntpicture`](https://github.com/NimbleTerminal/ntpicture),
+[`ntconsole`](https://github.com/NimbleTerminal/ntconsole)'s line editor, and
+[`booba`](https://github.com/NimbleTerminal/booba), with
+[Kitty](https://sw.kovidgoyal.net/kitty/) and [Ghostty](https://ghostty.org)
+graphics support. The profiles are
+[Chronon](https://github.com/hudson-trading/chronon)'s, in the
+[Firefox Profiler](https://profiler.firefox.com)'s format. Repository and
+site conventions follow ntspanmap.
+
+## License
+
+[MIT License](./LICENSE.txt). Dependency and browser runtime licenses are in
+[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+
+Copyright (c) 2026 [Neomantra Corp](https://www.neomantra.com).
+
+----
+Made with :heart: and :fire: by the team behind [Nimble Terminal](https://nimbleterminal.dev).

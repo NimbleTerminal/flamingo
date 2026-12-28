@@ -22,6 +22,6 @@ h1 { font-size: 17px; margin: 0; }
 #loading-percent { min-height: 1.4em; font-variant-numeric: tabular-nums; }
 #status, #help, #needs, footer { color: #a9b5c5; font-size: 13px; line-height: 1.8; }
 #status[data-error] { color: #ffaaa1; }
-footer { border-top: 1px solid #303642; margin-top: 24px; }
+footer { border-top: 1px solid #303642; margin-top: 24px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; }
 a:focus-visible, label:focus-visible { outline: 2px solid #f29bb0; outline-offset: 4px; }
 @media (max-width: 650px) { header, main, footer { padding: 10px 14px; } .brand span { display: none; } }

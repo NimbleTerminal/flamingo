@@ -1,0 +1,250 @@
+# flamingo guide
+
+flamingo shows a recorded profile in a terminal, or a browser tab: every
+thread over time, and one thread's flame chart. This guide goes from making a
+profile to reading both screens, and says what each thing on them means and
+what it does not.
+
+1. [What a profile is, and what flamingo shows of it](#1-what-a-profile-is-and-what-flamingo-shows-of-it)
+2. [Make a profile](#2-make-a-profile)
+3. [The overview](#3-the-overview)
+4. [A thread's flame chart](#4-a-threads-flame-chart)
+5. [Search](#5-search)
+6. [Colours and groups](#6-colours-and-groups)
+7. [How long a sample lasts](#7-how-long-a-sample-lasts)
+8. [One colour to a column](#8-one-colour-to-a-column)
+9. [In a browser](#9-in-a-browser)
+10. [Limits worth knowing](#10-limits-worth-knowing)
+
+## 1. What a profile is, and what flamingo shows of it
+
+A sampling profiler stops a program many times a second and writes down, for
+each thread, the stack of functions it was in: the function that was running,
+the one that called it, and so on down to where the thread began. A profile
+is those samples.
+
+flamingo draws them along time. It does not add them up: there is no table of
+the functions that took the most time, and no flame graph of the whole run.
+It answers two questions by looking:
+
+- **Which threads were busy, and when?** The overview.
+- **What was this thread doing then?** Its flame chart.
+
+Everything on screen is the profile's own samples, with two exceptions that
+are guesses and say so: which functions count as waiting
+([section 6](#6-colours-and-groups)), and how long a sample stands for
+([section 7](#7-how-long-a-sample-lasts)).
+
+## 2. Make a profile
+
+flamingo reads the Firefox Profiler's "processed profile" JSON, version 57,
+gzipped or not. [Chronon](https://github.com/hudson-trading/chronon) writes
+it, as it records or afterwards from a recording:
+
+```sh
+chronon run --format gecko -o profile.json -- your-program
+chronon replay profile.bin -f gecko -o profile.json
+```
+
+Record without `--gecko-skip-idle`. That option leaves out the samples of
+idle threads, and nothing in the file says so: a thread that slept would look
+as if it had not existed.
+
+Then:
+
+```sh
+flamingo profile.json
+```
+
+The repository has a small one to try, three threads of `gofmt` over 600 ms
+cut from a real capture: `task run`, or `flamingo testdata/chronon-slice.json`.
+
+A file that is not such a profile is refused with one line that says what was
+found, before the screen is taken over:
+
+```
+flamingo: notes.json: not a Firefox Profiler profile this program reads: no meta.preprocessedProfileVersion
+```
+
+Only Chronon's output has been tried. Another writer's file of the same
+version should read: without Chronon's record of its real sampling interval,
+the file's `meta.interval` is used, and a sample with no weight counts as
+one.
+
+## 3. The overview
+
+```
+flamingo  profile.json  61 threads  2.024 s
+thread gofmt 1929873  1.204 s  go/printer.(*printer).expr  15 frames  ■ go/printer     ■ waiting (by name)  ■ other  +11 more (g)
+     gofmt 1929873 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
+     gofmt 1929884 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
++/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  / search  g groups  enter open  q quit
+```
+
+- **The title** names the file, counts the threads that have samples, and
+  gives the length of the profile. Zoomed in, it also gives the part of the
+  profile on screen.
+- **The line under it** says what is under the mouse: the thread, the time,
+  the function the thread was in and how deep its stack was, and that
+  function's group in its colour. To its right is the legend, as many groups
+  as fit.
+- **A row is a thread**, with its name and id on the left. The threads that
+  did the most work, the most time outside the waiting group, come first.
+- **A row's colour at a time** is the group of the function the thread was
+  in then: the last function of its stack.
+- **An empty stretch** is time the thread was not sampled: before it
+  started, say.
+
+Keys: `+` and `-` zoom about the middle of the screen, and so does the wheel.
+`←` and `→` move a quarter of the screen, and dragging the picture moves it
+with the pointer. `↑`, `↓`, `PgUp` and `PgDn` scroll the threads. `0` shows
+the whole profile again. `w` hides the waiting group, which is most of what a
+pool of threads does, and shows it again.
+
+## 4. A thread's flame chart
+
+`Enter` opens the thread on the row the mouse is over, or the top row. A
+click on a row does the same. `Esc` goes back. The time on screen is kept
+both ways, so you can find a moment on the overview and look inside it.
+
+- **A row is a depth of the stack.** The top row is where the thread began;
+  each row below is what the one above called.
+- **A box is one function, for as long as it stays on the stack.** A caller
+  is one box while it calls different things, from whatever lines.
+- **A box's name** is written in it where the box is at least four cells
+  wide, without the path to its package (`printer.(*printer).expr`), and cut
+  with `…` where it does not fit. The line under the title has the whole
+  name of the box under the mouse, its file, how long the box lasts and its
+  depth.
+- **The numbers on the left** are depths, every fifth.
+- **The rows scroll** as deep as the deepest stack in the time on screen.
+
+A box is the samples agreeing, not a call. If a function returned and was
+called again between two samples, by the same callers, the two calls are one
+box: the profile cannot tell them apart.
+
+## 5. Search
+
+`/` opens a line in place of the keys. Type part of a function's name and
+press `Enter`. The text is taken as it is, not as a pattern, and matches
+anywhere in a name whatever the case: `(*printer).` finds the methods of
+`printer`.
+
+- On a **flame chart** the boxes of matching functions keep their colour,
+  and the rest are dimmed.
+- On the **overview** a thread keeps its colour wherever a matching function
+  is anywhere on its stack, not only at the end of it. This is where, and on
+  which threads, the function was running.
+- The **title** says how many functions match, and what share of all the
+  sampled time, over every thread, has one of them on the stack.
+
+A search stays on as you open and leave threads. `/` and `Enter` with nothing
+typed clears it, and so does `Esc` on the overview. `Esc` while typing closes
+the line and keeps the search there was. The line edits like a shell's:
+`Ctrl+A`, `Ctrl+E`, `Ctrl+W`, `Ctrl+U`, `Ctrl+K`, and a paste goes in as one
+line.
+
+## 6. Colours and groups
+
+Every function belongs to a group, and a group has one colour on both
+screens.
+
+- **A Go function's group is its package**: `go/printer.(*printer).expr` is
+  of `go/printer`. A name is taken for Go's when it has a dot before any
+  parenthesis or bracket.
+- **Any other function's group is its file**, by its base name, or `other`
+  when the profile names none.
+- **`waiting (by name)`** is a short list of functions that a parked thread
+  sits in: `runtime.futex`, `runtime.usleep`, `runtime.epollwait`,
+  `runtime.notesleep` and their like, and C's `futex`, `epoll_wait`,
+  `nanosleep` and `poll`. A sample is waiting when the function at the end
+  of its stack is one of them. The list is in `internal/profile/group.go`.
+
+The twelve groups with the most time at the end of a stack have their own
+colours, most time first. The rest share `other`.
+
+The legend beside the detail line has room for a few groups and counts the
+rest: `+11 more (g)`. `g` gives the legend lines of its own with every
+group, and `g` again folds it.
+
+Waiting is a guess from names, which is why the group is called what it is.
+A profile may record what each thread was really doing, on a CPU or off it;
+flamingo does not read that yet. A thread blocked in a function that is not
+on the list shows as working.
+
+## 7. How long a sample lasts
+
+A profile says when each sample was taken, not how long the thread stayed
+there. flamingo draws a sample until the next one on its thread. That is
+right when samples come at the sampler's steady interval, and wrong across a
+stretch with no samples, which must not be drawn as if the thread had been
+in one place throughout.
+
+So two samples too far apart leave a hole. The first is drawn for one
+sampling interval and the time after it is empty.
+
+- **Too far** is more than five intervals. The interval is the one Chronon
+  measured, when the file has it (it can be well above the one asked for),
+  and the file's own otherwise.
+- **Merged samples.** Chronon writes a run of identical idle samples as two
+  entries, the first and the last, with a count each. Two neighbours with
+  the same stack may be such a pair, so they are allowed to be as far apart
+  as their counts say, and five times that before there is a hole. A thread
+  that slept for 600 samples is one unbroken bar.
+
+The last sample of a thread is drawn for one interval.
+
+## 8. One colour to a column
+
+Zoomed out, one column of the picture is longer than many samples, and a
+thread can be in several groups within it. The engine underneath adds the
+colours of everything in a cell, and the sum of blue and orange is neither:
+it is a colour no group has.
+
+So each column of a row is drawn in one group's colour:
+
+- what matches the search, if anything in the column does, so that a match
+  is never lost by zooming out;
+- otherwise the group with the most time in the column.
+
+Time that is empty stays empty: a column that is half hole is drawn half as
+strong.
+
+The cost is that a thread which mostly waits looks as if it only waits,
+until you zoom in. `w` hides the waiting, and then the work in those columns
+shows.
+
+## 9. In a browser
+
+The same program runs in a browser tab, in
+[booba](https://github.com/NimbleTerminal/booba)'s terminal, drawing with
+WebGPU: <https://nimbleterminal.github.io/flamingo/>, or from a checkout,
+
+```sh
+task serve-wasm-site    # http://127.0.0.1:8000/
+```
+
+Choose a profile from your disk, drop one on the page, or open the sample.
+The page reads the file in the tab and hands its bytes to the program
+(`cmd/flamingo/open_js.go`). Nothing is uploaded: the page is static files,
+and there is no server to send a profile to.
+
+It needs a browser with WebGPU (a current Chrome, Edge or Safari), on HTTPS
+or localhost. Without one the terminal still starts, and says there is no
+GPU. To open another profile, load the page again.
+
+## 10. Limits worth knowing
+
+- **The whole file is read into memory.** The capture the sample was cut
+  from, 2 seconds of 61 threads and 41,474 samples, is 3 MB and opens in a
+  few hundredths of a second. Ten times that is comfortable.
+- **Every picture has new spans.** The engine takes its spans once, so each
+  picture is a new set, made for the rows and time on screen: about a
+  hundredth of a second for 20,000 spans.
+- **Deep stacks scroll.** A row is a terminal row, so a stack 700 deep is
+  many screens; the rows stop at the deepest stack in the time on screen.
+- **One process's interval.** A file with several processes uses the first
+  one's measured interval for all of them.
+- **A terminal narrower than 60 cells** has no names beside the overview's
+  rows, and one narrower than 8, or with no row to spare for a picture, is
+  told it is too small.
