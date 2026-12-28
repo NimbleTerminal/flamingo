@@ -34,7 +34,7 @@ func TestShortName(t *testing.T) {
 // and delivers the flame chart's picture.
 func open(t *testing.T, m *Model, row int) {
 	t.Helper()
-	m.Update(tea.MouseMotionMsg{X: m.gutter + 1, Y: headerRows + row})
+	m.Update(tea.MouseMotionMsg{X: m.gutter + 1, Y: m.headerRows() + row})
 	press(m, "enter")
 	if m.screen != flameScreen {
 		t.Fatalf("Enter on row %d did not open a flame chart", row)
@@ -234,7 +234,7 @@ func texts(m *Model) []string {
 }
 
 func TestNamesGoToTheBoxesWideEnough(t *testing.T) {
-	m := smallModel(t, 99, 13) // a picture of 80 cells
+	m := smallModel(t, 82, 13) // a flame chart of 80 cells: its gutter is two
 	if len(m.texts) != 0 {
 		t.Fatalf("the overview has names: %v", texts(m))
 	}
@@ -268,7 +268,7 @@ func TestNamesGoToTheBoxesWideEnough(t *testing.T) {
 	}
 	// Scrolled down a row, the names follow their boxes.
 	// (Two depths in ten rows cannot scroll, so a short terminal.)
-	m.Update(tea.WindowSizeMsg{Width: 99, Height: 4})
+	m.Update(tea.WindowSizeMsg{Width: 82, Height: 4})
 	arrive(t, m)
 	press(m, "down")
 	arrive(t, m)

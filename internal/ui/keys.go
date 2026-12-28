@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // A wheel zooms by time, not by events. A trackpad reports a swipe as dozens
@@ -50,16 +52,39 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 		m.back()
 	case "/":
 		m.startSearch()
+	case "g":
+		m.wholeLegend = !m.wholeLegend
 	}
 	return nil
 }
 
-// helpLine is the keys.
-func (m *Model) helpLine() string {
-	if m.screen == flameScreen {
-		return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  / search  esc threads  q quit"
+// helpLine is the keys, in at most width cells: where they do not all fit,
+// the ones that matter least are left out, never half of one.
+func (m *Model) helpLine(width int) string {
+	// Each key with how soon it goes: the highest first.
+	type item struct {
+		text string
+		drop int
 	}
-	return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  / search  enter/click open a thread  q quit"
+	items := []item{
+		{"+/- zoom", 4}, {"←/→ pan", 5}, {"↑/↓ scroll", 6}, {"0 all", 7},
+		{"w waiting", 3}, {"/ search", 1}, {"g groups", 2}, {"enter open", 2}, {"q quit", 0},
+	}
+	if m.screen == flameScreen {
+		items[4], items[7] = item{}, item{"esc threads", 2}
+	}
+	for cut := 8; ; cut-- {
+		var keys []string
+		for _, it := range items {
+			if it.text != "" && it.drop < cut {
+				keys = append(keys, it.text)
+			}
+		}
+		line := strings.Join(keys, "  ")
+		if lipgloss.Width(line) <= width || cut <= 1 {
+			return line
+		}
+	}
 }
 
 // grab starts a drag when the left button goes down on a cell of the

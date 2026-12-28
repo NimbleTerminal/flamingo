@@ -145,7 +145,7 @@ func TestEmptyEnterAndEscClear(t *testing.T) {
 }
 
 func TestASearchSurvivesOpeningAThread(t *testing.T) {
-	m := smallModel(t, 99, 13)
+	m := smallModel(t, 82, 13)
 	search(m, "work")
 	arrive(t, m)
 	open(t, m, 0)

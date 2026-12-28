@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,14 +27,17 @@ import (
 var ErrNoSamples = errors.New("the profile has no samples")
 
 // The screen, top to bottom: the title, the line that says what is under the
-// mouse, the picture with a gutter of names on its left, and the keys.
+// mouse, the whole legend when it is asked for, the picture with a gutter on
+// its left, and the keys.
 const (
-	headerRows = 2
+	headerRows = 2 // without the whole legend
 	helpRows   = 1
-	// gutterWidth is the cells the names left of the picture have, and
-	// minGutterTerminal the narrowest terminal that has them.
+	// gutterWidth is the most cells the threads' names left of the picture
+	// have, and minGutterTerminal the narrowest terminal that has them.
 	gutterWidth       = 18
 	minGutterTerminal = 60
+	// minPictureRows is what the whole legend leaves the picture.
+	minPictureRows = 4
 )
 
 // screen is which of the two pictures is shown.
@@ -130,9 +134,19 @@ type Model struct {
 	pic     *ntpicture.Picture
 
 	width, height int
-	// gutter is the columns left of the picture: 0 in a narrow terminal.
-	gutter   int
-	geometry ntpicture.RasterGeometry
+	// gutter is the columns left of the picture, the widest of what is
+	// written there and a space: the threads' names on the overview, none
+	// in a narrow terminal, and the depths on a flame chart.
+	gutter int
+	// nameWidth is the cells of the longest thread name and id.
+	nameWidth int
+	// wholeLegend is whether the legend has lines of its own under the
+	// detail line, and legendLines how many it has of them.
+	wholeLegend bool
+	legendLines int
+	// picCols and picRows are the size the picture was last given.
+	picCols, picRows int
+	geometry         ntpicture.RasterGeometry
 
 	// The producer. request names what should be on screen; any change
 	// increments it. One render runs at a time, off the event loop, and on
@@ -189,6 +203,10 @@ func New(p *profile.Profile, name string) (*Model, error) {
 	})
 	m.whole = view.Whole(x0, x1)
 	m.win = m.whole
+	for _, i := range m.order {
+		th := p.Threads[i]
+		m.nameWidth = max(m.nameWidth, lipgloss.Width(th.Name)+1+len(strconv.FormatInt(th.TID, 10)))
+	}
 	m.rebar()
 
 	m.session = ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})
@@ -261,19 +279,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		m.touched = true
 		m.pointAt(v.X-m.gutter, v.Y)
-		m.grab(v.X-m.gutter, v.Y-headerRows, v.Button)
+		m.grab(v.X-m.gutter, v.Y-m.headerRows(), v.Button)
 	case tea.MouseReleaseMsg:
 		m.release()
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
-		m.gutter = 0
-		if m.width >= minGutterTerminal {
-			m.gutter = gutterWidth + 1
-		}
-		cmds = append(cmds, m.pic.SetSize(max(0, m.width-m.gutter), max(0, m.height-headerRows-helpRows)))
 	case frameMsg:
 		cmds = append(cmds, m.handleFrame(v))
 	}
+	// The terminal's size, the screen and the legend each change what room
+	// the picture has.
+	cmds = append(cmds, m.layout())
 	cmds = append(cmds, m.pic.Update(msg))
 	// A change of the picture's size or mode needs a picture of the new size.
 	if g := m.pic.RasterGeometry(); g != m.geometry {
@@ -287,6 +303,32 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	cmds = append(cmds, m.start())
 	return m, tea.Batch(cmds...)
+}
+
+// headerRows is the lines above the picture.
+func (m *Model) headerRows() int { return headerRows + m.legendLines }
+
+// layout gives the gutter and the whole legend their room, and the picture
+// the rest, telling the picture when that has changed.
+func (m *Model) layout() tea.Cmd {
+	switch {
+	case m.screen == flameScreen:
+		m.gutter = len(strconv.Itoa(max(profile.Deepest(m.boxes)-1, 0))) + 1
+	case m.width >= minGutterTerminal:
+		m.gutter = min(m.nameWidth, gutterWidth) + 1
+	default:
+		m.gutter = 0
+	}
+	m.legendLines = 0
+	if m.wholeLegend {
+		m.legendLines = min(len(m.legendWrapped(m.width)), max(m.height-headerRows-helpRows-minPictureRows, 0))
+	}
+	cols, rows := max(0, m.width-m.gutter), max(0, m.height-m.headerRows()-helpRows)
+	if m.width == 0 || (cols == m.picCols && rows == m.picRows) {
+		return nil
+	}
+	m.picCols, m.picRows = cols, rows
+	return m.pic.SetSize(cols, rows)
 }
 
 // rows is how many rows the screen has in all: threads, or depths.
@@ -421,7 +463,7 @@ func (m *Model) under() (cellX, cellY int, ok bool) {
 		return 0, 0, false
 	}
 	cells := m.on.geometry.Cells
-	cellX, cellY = m.mouse.X, m.mouse.Y-headerRows
+	cellX, cellY = m.mouse.X, m.mouse.Y-m.headerRows()
 	if cellX < 0 || cellX >= cells.X || cellY < 0 || cellY >= cells.Y || m.on.pixels.X <= 0 || m.on.pixels.Y <= 0 {
 		return 0, 0, false
 	}
@@ -503,7 +545,14 @@ func (m *Model) View() tea.View {
 	} else if m.hoverGroup != noGroup {
 		group = "  " + m.legendEntry(m.hoverGroup)
 	}
-	legend := m.legend(m.legendRoom())
+	// The legend is beside it, as much as fits, unless it has lines of its
+	// own below.
+	legend, whole := "", ""
+	if m.legendLines > 0 {
+		whole = strings.Join(m.legendWrapped(m.width)[:m.legendLines], "\n") + "\n"
+	} else {
+		legend = m.legend(m.legendRoom())
+	}
 	room := m.width - lipgloss.Width(group)
 	if legend != "" {
 		room -= lipgloss.Width(legend) + 2
@@ -524,16 +573,16 @@ func (m *Model) View() tea.View {
 			if r < len(labels) {
 				label = labels[r]
 			}
-			pad := strings.Repeat(" ", max(gutterWidth-lipgloss.Width(label), 0))
+			pad := strings.Repeat(" ", max(m.gutter-1-lipgloss.Width(label), 0))
 			rows[r] = dimStyle.Render(pad+label) + " " + rows[r]
 		}
 		body = strings.Join(rows, "\n")
 	}
-	last := dimStyle.Render(clip(m.helpLine(), m.width))
+	last := dimStyle.Render(clip(m.helpLine(m.width), m.width))
 	if m.searching {
 		last = m.searchLine(m.width)
 	}
-	v := tea.NewView(title + "\n" + detailLine + "\n" + body + "\n" + last)
+	v := tea.NewView(title + "\n" + detailLine + "\n" + whole + body + "\n" + last)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeAllMotion
 	return v
@@ -545,7 +594,8 @@ func (m *Model) legendRoom() int { return m.width * 55 / 100 }
 
 // legend names the groups beside their colours, in at most width cells:
 // waiting first, then as many of the rest as fit, and how many more there
-// are. A group that is hidden is struck through.
+// are, with the key that shows them. A group that is hidden is struck
+// through.
 func (m *Model) legend(width int) string {
 	entries := make([]string, len(m.grouping.Names))
 	for g := range entries {
@@ -555,13 +605,38 @@ func (m *Model) legend(width int) string {
 	for n := len(entries); n > 0; n-- {
 		legend := strings.Join(entries[:n], "  ")
 		if n < len(entries) {
-			legend += dimStyle.Render(fmt.Sprintf("  +%d more", len(entries)-n))
+			legend += dimStyle.Render(fmt.Sprintf("  +%d more (g)", len(entries)-n))
 		}
 		if lipgloss.Width(legend) <= width {
 			return legend
 		}
 	}
 	return ""
+}
+
+// legendWrapped is the whole legend, every group, as lines of at most width
+// cells.
+func (m *Model) legendWrapped(width int) []string {
+	var lines []string
+	line, used := "", 0
+	for g := range m.grouping.Names {
+		entry := m.legendEntry(profile.GroupID(g))
+		w := lipgloss.Width(entry)
+		if used > 0 && used+2+w > width {
+			lines = append(lines, line)
+			line, used = "", 0
+		}
+		if used > 0 {
+			line += "  "
+			used += 2
+		}
+		line += clip(entry, width)
+		used += min(w, width)
+	}
+	if used > 0 {
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // legendEntry is a group's name beside a swatch of its colour.

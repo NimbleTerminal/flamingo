@@ -35,8 +35,10 @@ root at the top. A box is one function for as long as it stays on the stack,
 in its group's colour, with its name where it fits.
 
 The groups with the most time have their own colours; the rest are `other`.
-A group has the same colour on both screens. The legend names as many as fit,
-and the line under the title names the group of what is under the mouse.
+A group has the same colour on both screens. The legend names as many as fit
+beside what is under the mouse, and `g` gives it lines of its own for all of
+them. The line under the title also names the group of what is under the
+mouse.
 
 Zoomed out, one column of the picture is longer than many samples. A column
 of a row is then drawn in one group's colour, not a mix: what matches the
@@ -62,6 +64,7 @@ record of what a thread was doing is not read.
 | `Esc` | back to the threads; on the threads, clear the search |
 | `/` | search: type part of a function's name, then `Enter` |
 | `w` | hide or show waiting, on the overview |
+| `g` | show the whole legend, every group, on lines of its own; again to fold it |
 | `q` | quit |
 
 A search is plain text, matched anywhere in a function's name, whatever the

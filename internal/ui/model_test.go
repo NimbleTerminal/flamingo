@@ -136,7 +136,7 @@ func cellAt(t *testing.T, m *Model, x uint64) int {
 // what is said to be under it.
 func over(t *testing.T, m *Model, row int, x uint64) string {
 	t.Helper()
-	m.Update(tea.MouseMotionMsg{X: m.gutter + cellAt(t, m, x), Y: headerRows + row})
+	m.Update(tea.MouseMotionMsg{X: m.gutter + cellAt(t, m, x), Y: m.headerRows() + row})
 	return m.hover
 }
 
@@ -214,8 +214,158 @@ func TestANarrowTerminalHasNoGutter(t *testing.T) {
 	if m.gutter != 0 || m.geometry.Cells.X != 59 {
 		t.Errorf("gutter %d and a picture of %d cells in a terminal of 59, want none and 59", m.gutter, m.geometry.Cells.X)
 	}
-	if m = smallModel(t, 60, 13); m.gutter != gutterWidth+1 || m.geometry.Cells.X != 60-gutterWidth-1 {
-		t.Errorf("gutter %d and a picture of %d cells in a terminal of 60", m.gutter, m.geometry.Cells.X)
+	// The gutter is as wide as the longest name and id, "worker 12", and a
+	// space: the picture has the rest.
+	if m = smallModel(t, 60, 13); m.gutter != 10 || m.geometry.Cells.X != 50 {
+		t.Errorf("gutter %d and a picture of %d cells in a terminal of 60, want 10 and 50", m.gutter, m.geometry.Cells.X)
+	}
+	if got := lines(m); !strings.HasPrefix(got[2], "  main 11 ") || !strings.HasPrefix(got[3], "worker 12 ") {
+		t.Errorf("the rows start %q and %q, want the names against the picture", got[2][:12], got[3][:12])
+	}
+	// A long name is cut, and the gutter is never wider than gutterWidth.
+	long := smallModel(t, 100, 13, `"name": "worker"`, `"name": "a-thread-with-a-very-long-name"`)
+	if long.gutter != gutterWidth+1 {
+		t.Errorf("with a long thread name the gutter is %d, want %d", long.gutter, gutterWidth+1)
+	}
+	if got := lines(long)[3]; !strings.HasPrefix(got, "a-thread-with-… 12 ") {
+		t.Errorf("the long name's row is %q, want it to start with the name cut and its id kept", got)
+	}
+}
+
+// The flame chart's gutter holds depths, not names: it is as wide as the
+// deepest depth's number, and the picture is wider for it.
+func TestTheFlameChartsGutterIsAsWideAsItsDepths(t *testing.T) {
+	m := smallModel(t, 100, 13)
+	overview := m.geometry.Cells.X
+	open(t, m, 0)
+	if m.gutter != 2 || m.geometry.Cells.X != 98 {
+		t.Errorf("on a flame chart two deep: gutter %d and a picture of %d cells, want 2 and 98", m.gutter, m.geometry.Cells.X)
+	}
+	if got := lines(m)[2]; !strings.HasPrefix(got, "0 ") {
+		t.Errorf("the first row starts %q, want the depth 0 and the picture", got[:6])
+	}
+	// The mouse is read against the gutter there is.
+	if got := over(t, m, 1, ms/2); !strings.Contains(got, "main.work") {
+		t.Errorf("over main.work on the wider picture: %q", got)
+	}
+	press(m, "esc")
+	if m.gutter != 10 || m.geometry.Cells.X != overview {
+		t.Errorf("back on the overview: gutter %d and a picture of %d cells, want 10 and %d", m.gutter, m.geometry.Cells.X, overview)
+	}
+	// A narrow terminal still numbers the depths: the numbers are short.
+	narrow := smallModel(t, 40, 13)
+	open(t, narrow, 0)
+	if narrow.gutter != 2 {
+		t.Errorf("in a narrow terminal the flame chart's gutter is %d, want 2", narrow.gutter)
+	}
+	deep := deepModel(t, 300, 100, 13)
+	open(t, deep, 0)
+	if deep.gutter != 4 {
+		t.Errorf("on a flame chart 300 deep the gutter is %d, want 4: three digits and a space", deep.gutter)
+	}
+}
+
+// The keys are a line: in a terminal too narrow for all of them the ones
+// that matter least go, and how to quit and how to search stay.
+func TestTheKeysFitTheTerminal(t *testing.T) {
+	for _, width := range []int{200, 100, 80, 60, 40, 24} {
+		m := smallModel(t, width, 13)
+		for _, flame := range []bool{false, true} {
+			if flame {
+				open(t, m, 0)
+			}
+			got := strings.TrimRight(lines(m)[12], " ")
+			if w := ansi.StringWidth(got); w > width {
+				t.Errorf("in %d cells the keys are %d wide: %q", width, w, got)
+			}
+			if !strings.HasSuffix(got, "q quit") || strings.Contains(got, "…") {
+				t.Errorf("in %d cells the keys are %q, want whole keys, the last of them q quit", width, got)
+			}
+			if width >= 40 && !strings.Contains(got, "/ search") {
+				t.Errorf("in %d cells the keys %q do not name the search", width, got)
+			}
+			if width >= 100 && (!strings.Contains(got, "g groups") || !strings.Contains(got, "+/- zoom") || flame != strings.Contains(got, "esc threads")) {
+				t.Errorf("in %d cells, flame chart %v, the keys are %q", width, flame, got)
+			}
+		}
+	}
+}
+
+// The legend has room for a few groups beside what is under the mouse, and
+// says how many more there are and the key that shows them: g gives the
+// legend lines of its own, as many as it needs, and g again takes them back.
+func TestGShowsTheWholeLegend(t *testing.T) {
+	m, err := New(readProfile(t, "chronon-slice.json"), "slice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	arrive(t, m)
+	rows := m.geometry.Cells.Y
+	if got := lines(m)[1]; !strings.Contains(got, "more (g)") {
+		t.Errorf("the legend %q does not say which key shows the rest", got)
+	}
+	if got := lines(m)[19]; !strings.Contains(got, "g groups") {
+		t.Errorf("the keys %q do not name g", got)
+	}
+	press(m, "g")
+	got := lines(m)
+	if len(got) != 20 {
+		t.Fatalf("with the whole legend the view has %d lines, want the terminal's 20", len(got))
+	}
+	extra := m.headerRows() - headerRows
+	if extra < 1 || m.geometry.Cells.Y != rows-extra {
+		t.Fatalf("the legend took %d lines and the picture has %d rows, want the picture to give up as many as the legend takes of its %d", extra, m.geometry.Cells.Y, rows)
+	}
+	legend := strings.Join(got[headerRows:headerRows+extra], "\n")
+	for _, name := range m.grouping.Names {
+		if !strings.Contains(legend, "■ "+name) {
+			t.Errorf("the whole legend does not name %q:\n%s", name, legend)
+		}
+	}
+	if strings.Contains(got[1], "■") || strings.Contains(legend, "more") {
+		t.Errorf("with the whole legend below, the line under the title still has one, or it still counts more: %q", got[1])
+	}
+	for i, l := range got {
+		if w := ansi.StringWidth(l); w > 100 {
+			t.Errorf("line %d is %d cells wide in a terminal of 100", i, w)
+		}
+	}
+	// The picture is below the legend, and the mouse is read there.
+	arrive(t, m)
+	if !strings.Contains(got[headerRows+extra], "gofmt") {
+		t.Errorf("the line after the legend %q is not the first thread's row", got[headerRows+extra])
+	}
+	if hover := over(t, m, 0, m.runs[m.order[0]][0].Start); !strings.Contains(hover, "thread gofmt") {
+		t.Errorf("with the whole legend, over the first row: %q", hover)
+	}
+	// It stays through a thread's flame chart, and g takes it back.
+	open(t, m, 0)
+	if m.headerRows() != headerRows+extra {
+		t.Errorf("on the flame chart the header is %d lines, want %d", m.headerRows(), headerRows+extra)
+	}
+	press(m, "g")
+	if m.headerRows() != headerRows || !strings.Contains(lines(m)[1], "more (g)") {
+		t.Errorf("after g again: a header of %d lines and %q", m.headerRows(), lines(m)[1])
+	}
+}
+
+// In a short terminal the whole legend leaves the picture some rows.
+func TestTheWholeLegendLeavesRoomForThePicture(t *testing.T) {
+	m, err := New(readProfile(t, "chronon-slice.json"), "slice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	m.Update(tea.WindowSizeMsg{Width: 30, Height: 9})
+	press(m, "g")
+	if m.geometry.Cells.Y < 4 || len(lines(m)) != 9 {
+		t.Errorf("in 30 by 9 with the whole legend: %d rows of picture in a view of %d lines, want at least 4 in 9", m.geometry.Cells.Y, len(lines(m)))
+	}
+	m.Update(tea.WindowSizeMsg{Width: 30, Height: 5})
+	if m.tooSmall() || len(lines(m)) != 5 {
+		t.Errorf("in 30 by 5: too small %v, %d lines", m.tooSmall(), len(lines(m)))
 	}
 }
 

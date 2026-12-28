@@ -13,11 +13,12 @@ import (
 // picture, from the row top: the name cut so that the id, which tells
 // threads of one name apart, always shows.
 func (m *Model) overviewLabels(top int) []string {
+	width := max(m.gutter-1, 0)
 	labels := make([]string, 0, m.geometry.Cells.Y)
 	for row := top; row < len(m.order) && len(labels) < m.geometry.Cells.Y; row++ {
 		th := m.p.Threads[m.order[row]]
 		tid := strconv.FormatInt(th.TID, 10)
-		labels = append(labels, clip(clip(th.Name, gutterWidth-len(tid)-1)+" "+tid, gutterWidth))
+		labels = append(labels, clip(clip(th.Name, width-len(tid)-1)+" "+tid, width))
 	}
 	return labels
 }
