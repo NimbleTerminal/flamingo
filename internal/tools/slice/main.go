@@ -5,6 +5,8 @@
 //
 //	go run ./internal/tools/slice -in testdata/local/out.gecko -out testdata/chronon-slice.json
 //
+// With its defaults, as above, it makes the fixture that is committed.
+//
 // It prints the number of samples the slice stands for, which the reader's
 // test checks.
 package main
@@ -25,7 +27,7 @@ func main() {
 	in := flag.String("in", "", "the profile to cut from")
 	out := flag.String("out", "", "the fixture to write")
 	threads := flag.Int("threads", 3, "how many threads to keep, the ones with the most sample rows")
-	millis := flag.Float64("ms", 200, "keep the samples of this many milliseconds from the start")
+	millis := flag.Float64("ms", 600, "keep the samples of this many milliseconds from the start")
 	flag.Parse()
 	if err := run(*in, *out, *threads, *millis); err != nil {
 		fmt.Fprintln(os.Stderr, "slice:", err)

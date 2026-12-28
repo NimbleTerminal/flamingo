@@ -35,7 +35,14 @@ root at the top. A box is one function for as long as it stays on the stack,
 in its group's colour, with its name where it fits.
 
 The groups with the most time have their own colours; the rest are `other`.
-A group has the same colour on both screens.
+A group has the same colour on both screens. The legend names as many as fit,
+and the line under the title names the group of what is under the mouse.
+
+Zoomed out, one column of the picture is longer than many samples. A column
+of a row is then drawn in one group's colour, not a mix: what matches the
+search if anything there does, and otherwise whichever group has the most
+time there. So a thread that mostly waits looks as if it only waits until you
+zoom in, or hide waiting with `w`.
 
 `waiting (by name)` is a guess. A thread is taken to be waiting, not working,
 when the function at the end of its stack is one of a short list of names that
@@ -88,9 +95,11 @@ thread was not sampled there, and nothing is known of it.
 
 ## Building and testing
 
-It needs Go 1.27, a GPU, and a terminal that shows pictures (Kitty graphics:
-Ghostty, Kitty, WezTerm); elsewhere the picture is drawn in half blocks.
-ntspanmap is used from a checkout beside this one (`../ntspanmap`).
+It needs Go 1.27, a GPU, and for a sharp picture a terminal with the Kitty
+graphics protocol (Ghostty, Kitty); elsewhere the picture is drawn in half
+blocks. So far it has been run only under a terminal recorder, not in a
+terminal window. ntspanmap is used from a checkout beside this one
+(`../ntspanmap`).
 
     task build      # ./flamingo
     task test       # the tests that need no GPU
