@@ -21,6 +21,15 @@ import (
 	"nimbleterminal.dev/flamingo/internal/view"
 )
 
+// mustRead is a fixture's text.
+func mustRead(name string) string {
+	raw, err := os.ReadFile("../../testdata/" + name)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
 // readProfile reads a fixture, with pieces of its text replaced first:
 // old, new, old, new.
 func readProfile(t *testing.T, name string, replace ...string) *profile.Profile {

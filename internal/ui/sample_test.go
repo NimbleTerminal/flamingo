@@ -95,61 +95,69 @@ func TestTheSamplerOnAnyPieces(t *testing.T) {
 			pieces = append(pieces, piece{at, at + length, uint16(rng.IntN(4)), uint8(rng.IntN(2))})
 			at += length
 		}
-		got := sampled(v, 0, pieces...)
-		for i, s := range got {
-			if s.End <= s.Start || s.Start < v.X0 || s.End > end || (i > 0 && got[i-1].End > s.Start) {
-				t.Fatalf("view %+v pieces %v: span %+v is empty, outside the view or out of order", v, pieces, s)
+		checkSampled(t, v, pieces)
+	}
+}
+
+// checkSampled is what must hold of the sampler's spans for any pieces of
+// one row in time order.
+func checkSampled(t *testing.T, v ntspanmap.View, pieces []piece) {
+	t.Helper()
+	end := v.X0 + uint64(v.W)*v.CellWidth
+	got := sampled(v, 0, pieces...)
+	for i, s := range got {
+		if s.End <= s.Start || s.Start < v.X0 || s.End > end || (i > 0 && got[i-1].End > s.Start) {
+			t.Fatalf("view %+v pieces %v: span %+v is empty, outside the view or out of order", v, pieces, s)
+		}
+		if i > 0 && got[i-1].End == s.Start && got[i-1].Layer == s.Layer {
+			t.Fatalf("view %+v pieces %v: spans %+v and %+v touch on one layer", v, pieces, got[i-1], s)
+		}
+	}
+	// Every unit of the view is in a span if and only if it is in a piece.
+	for x := v.X0; x < end; x++ {
+		inPiece, inSpan := false, false
+		for _, p := range pieces {
+			inPiece = inPiece || (x >= p.start && x < p.end)
+		}
+		for _, s := range got {
+			inSpan = inSpan || (x >= s.Start && x < s.End)
+		}
+		if inPiece != inSpan {
+			t.Fatalf("view %+v pieces %v: at %d a piece %v, a span %v; spans %+v", v, pieces, x, inPiece, inSpan, got)
+		}
+	}
+	for c := range v.W {
+		c0, c1 := v.X0+uint64(c)*v.CellWidth, v.X0+uint64(c+1)*v.CellWidth
+		// What the pieces have of each layer in the column, of the highest rank.
+		var sum [4]uint64
+		best := -1
+		for _, p := range pieces {
+			lo, hi := max(p.start, c0), min(p.end, c1)
+			if lo >= hi {
+				continue
 			}
-			if i > 0 && got[i-1].End == s.Start && got[i-1].Layer == s.Layer {
-				t.Fatalf("view %+v pieces %v: spans %+v and %+v touch on one layer", v, pieces, got[i-1], s)
+			if int(p.rank) > best {
+				best, sum = int(p.rank), [4]uint64{}
+			}
+			if int(p.rank) == best {
+				sum[p.layer] += hi - lo
 			}
 		}
-		// Every unit of the view is in a span if and only if it is in a piece.
-		for x := v.X0; x < end; x++ {
-			inPiece, inSpan := false, false
-			for _, p := range pieces {
-				inPiece = inPiece || (x >= p.start && x < p.end)
-			}
-			for _, s := range got {
-				inSpan = inSpan || (x >= s.Start && x < s.End)
-			}
-			if inPiece != inSpan {
-				t.Fatalf("view %+v pieces %v: at %d a piece %v, a span %v; spans %+v", v, pieces, x, inPiece, inSpan, got)
+		layers := map[uint16]uint64{}
+		for _, s := range got {
+			if lo, hi := max(s.Start, c0), min(s.End, c1); lo < hi {
+				layers[s.Layer] += hi - lo
 			}
 		}
-		for c := range v.W {
-			c0, c1 := v.X0+uint64(c)*v.CellWidth, v.X0+uint64(c+1)*v.CellWidth
-			// What the pieces have of each layer in the column, of the highest rank.
-			var sum [4]uint64
-			best := -1
-			for _, p := range pieces {
-				lo, hi := max(p.start, c0), min(p.end, c1)
-				if lo >= hi {
-					continue
-				}
-				if int(p.rank) > best {
-					best, sum = int(p.rank), [4]uint64{}
-				}
-				if int(p.rank) == best {
-					sum[p.layer] += hi - lo
-				}
-			}
-			layers := map[uint16]uint64{}
-			for _, s := range got {
-				if lo, hi := max(s.Start, c0), min(s.End, c1); lo < hi {
-					layers[s.Layer] += hi - lo
-				}
-			}
-			switch {
-			case best < 0 && len(layers) != 0:
-				t.Fatalf("view %+v pieces %v: column %d has %v and no piece", v, pieces, c, layers)
-			case best >= 0 && len(layers) != 1:
-				t.Fatalf("view %+v pieces %v: column %d has the layers %v, want one", v, pieces, c, layers)
-			}
-			for layer := range layers {
-				if sum[layer] < max(sum[0], sum[1], sum[2], sum[3]) {
-					t.Fatalf("view %+v pieces %v: column %d is of layer %d; the sums of its highest rank are %v", v, pieces, c, layer, sum)
-				}
+		switch {
+		case best < 0 && len(layers) != 0:
+			t.Fatalf("view %+v pieces %v: column %d has %v and no piece", v, pieces, c, layers)
+		case best >= 0 && len(layers) != 1:
+			t.Fatalf("view %+v pieces %v: column %d has the layers %v, want one", v, pieces, c, layers)
+		}
+		for layer := range layers {
+			if sum[layer] < max(sum[0], sum[1], sum[2], sum[3]) {
+				t.Fatalf("view %+v pieces %v: column %d is of layer %d; the sums of its highest rank are %v", v, pieces, c, layer, sum)
 			}
 		}
 	}

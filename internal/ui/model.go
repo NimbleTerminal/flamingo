@@ -29,6 +29,9 @@ import (
 // sample.
 var ErrNoSamples = errors.New("the profile has no samples")
 
+// errNoPicture is what a render that returned nothing is reported as.
+var errNoPicture = errors.New("the render returned no picture")
+
 // The screen, top to bottom: the title, the line that says what is under the
 // mouse, the whole legend when it is asked for, the picture with a gutter on
 // its left, and the keys.
@@ -442,6 +445,10 @@ func (m *Model) handleFrame(f frameMsg) tea.Cmd {
 		return nil
 	case f.request != m.request || f.geometry != m.geometry:
 		return nil
+	case f.err == nil && f.img == nil:
+		// A render that gave neither a picture nor a reason has failed.
+		f.err = errNoPicture
+		fallthrough
 	case f.err != nil:
 		m.err, m.failed = f.err, f.request
 		return nil

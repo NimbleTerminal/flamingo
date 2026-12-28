@@ -115,7 +115,9 @@ func read(r io.Reader) (*profile.Profile, error) {
 		if errors.As(err, &syntax) || errors.As(err, &kind) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, bad("the JSON does not have the format's shape: %v", err)
 		}
-		return nil, err
+		// Whatever else stopped the reading, a gzip stream that is
+		// damaged say, what there is is no profile.
+		return nil, bad("it could not be read: %v", err)
 	}
 	switch {
 	case doc.Meta == nil || doc.Meta.Version == nil:

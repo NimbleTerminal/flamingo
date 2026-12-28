@@ -135,15 +135,15 @@ func checkBoxProperties(t *testing.T, p *Profile, runs [][]Run) {
 	g := NewGrouping(p, runs, 12)
 	for ti, thread := range runs {
 		boxes := Boxes(p, thread)
-		if len(thread) > 0 && len(boxes) == 0 {
-			t.Fatalf("thread %d has %d runs and no boxes", ti, len(thread))
-		}
 		covered, stacked := uint64(0), uint64(0)
 		for _, r := range thread {
 			covered += r.End - r.Start
 			if r.Stack != NoStack {
 				stacked += r.End - r.Start
 			}
+		}
+		if (stacked > 0) != (len(boxes) > 0) {
+			t.Fatalf("thread %d has %d ns of runs with a stack and %d boxes", ti, stacked, len(boxes))
 		}
 		root := uint64(0)
 		for i, b := range boxes {

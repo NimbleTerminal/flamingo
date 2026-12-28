@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
@@ -55,13 +56,33 @@ func compose(pic *ntpicture.Picture, cells image.Point, texts []Text) uv.ScreenB
 	return buf
 }
 
-// fitted returns s as exactly width cells: a cell of padding, s cut with an
-// ellipsis where it is too long, and spaces after it. The widths are the
-// screen buffer's (wcwidth).
+// fitted returns s as exactly width cells of one line: a cell of padding, s
+// cut with an ellipsis where it is too long, and spaces after it. The widths
+// are the screen buffer's (wcwidth).
 func fitted(s string, width int) string {
-	s = " " + ansi.TruncateWc(s, width-1, "…")
-	if width == 1 {
-		return " "
+	// A control character in a name must not reach the screen as one: a
+	// line break would end the label's line, and an escape be obeyed.
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	// Cut by the screen buffer's own widths, a rune at a time: a cut by
+	// grapheme clusters counts an emoji sequence as fewer cells than the
+	// buffer gives it.
+	room := width - 1
+	if ansi.StringWidthWc(s) > room {
+		rs := []rune(s)
+		rs = rs[:min(len(rs), 4*width)]
+		for len(rs) > 0 && ansi.StringWidthWc(string(rs))+1 > room {
+			rs = rs[:len(rs)-1]
+		}
+		s = ""
+		if room > 0 {
+			s = string(rs) + "…"
+		}
 	}
+	s = " " + s
 	return s + strings.Repeat(" ", max(width-ansi.StringWidthWc(s), 0))
 }
