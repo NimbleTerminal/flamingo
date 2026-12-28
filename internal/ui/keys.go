@@ -48,6 +48,8 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 		m.openThread(m.rowUnderMouse())
 	case "esc", "backspace":
 		m.back()
+	case "/":
+		return m.startSearch()
 	}
 	return nil
 }
@@ -55,9 +57,9 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 // helpLine is the keys.
 func (m *Model) helpLine() string {
 	if m.screen == flameScreen {
-		return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  esc threads  q quit"
+		return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  / search  esc threads  q quit"
 	}
-	return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  enter/click open a thread  q quit"
+	return "+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  / search  enter/click open a thread  q quit"
 }
 
 // grab starts a drag when the left button goes down on a cell of the

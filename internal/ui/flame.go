@@ -45,6 +45,10 @@ func (m *Model) openThread(row int) {
 // chart has, at the rows the overview was at.
 func (m *Model) back() {
 	if m.screen != flameScreen {
+		// Esc on the overview clears a search.
+		if m.match != nil {
+			m.apply("")
+		}
 		return
 	}
 	m.screen, m.top = overviewScreen, m.savedTop
@@ -55,7 +59,7 @@ func (m *Model) back() {
 // its next picture.
 func (m *Model) respan() {
 	if m.screen == flameScreen {
-		m.spans = FlameSpans(m.boxes, m.grouping, nil, m.paint)
+		m.spans = FlameSpans(m.boxes, m.grouping, m.match, m.paint)
 	} else {
 		m.spans = OverviewSpans(m.bars, m.order, m.paint)
 	}
@@ -151,8 +155,8 @@ func (m *Model) names() []view.Text {
 	texts := make([]view.Text, len(labels))
 	for i, l := range labels {
 		b := m.boxes[l.ID]
-		group := m.grouping.Of[b.Func]
-		texts[i] = view.Text{Label: l, S: ShortName(m.p.Funcs[b.Func].Name), Fg: m.paint.Fg(group, false), Bg: m.paint.Bg(group, false)}
+		group, dimmed := m.grouping.Of[b.Func], !m.match.Func(b.Func)
+		texts[i] = view.Text{Label: l, S: ShortName(m.p.Funcs[b.Func].Name), Fg: m.paint.Fg(group, dimmed), Bg: m.paint.Bg(group, dimmed)}
 	}
 	return texts
 }

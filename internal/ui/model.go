@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -108,6 +109,13 @@ type Model struct {
 	// texts is the names written over the picture on screen.
 	texts []view.Text
 
+	// The search: what both pictures dim everything but, the share of the
+	// sampled time it has, and the line it is typed on while searching.
+	match     *profile.Match
+	share     float64
+	searching bool
+	input     textinput.Model
+
 	// spans is what the scene should draw, and gen counts its changes: a
 	// scene's map takes its spans once, so new spans, for another screen or
 	// search, are handed over with the next render. sceneGen is the gen of
@@ -158,7 +166,7 @@ type Model struct {
 
 // New returns the program for a profile, whose file is called name.
 func New(p *profile.Profile, name string) (*Model, error) {
-	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, gen: 1, now: time.Now}
+	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, gen: 1, now: time.Now, input: newInput()}
 	x0, x1 := ^uint64(0), uint64(0)
 	for i, th := range p.Threads {
 		m.runs[i] = profile.Cover(th.Entries, p.Interval)
@@ -208,7 +216,7 @@ func New(p *profile.Profile, name string) (*Model, error) {
 func (m *Model) rebar() {
 	m.bars = make([][]profile.Bar, len(m.runs))
 	for i := range m.runs {
-		m.bars[i] = profile.Bars(m.p, m.runs[i], m.grouping, nil)
+		m.bars[i] = profile.Bars(m.p, m.runs[i], m.grouping, m.match)
 	}
 }
 
@@ -233,10 +241,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.KeyPressMsg:
 		m.touched = true
-		if k := v.String(); k == "q" || k == "ctrl+c" {
+		switch k := v.String(); {
+		case k == "ctrl+c", k == "q" && !m.searching:
 			return m, tea.Sequence(m.pic.Close(), tea.Quit)
+		case m.searching:
+			cmds = append(cmds, m.searchKey(v))
+		default:
+			cmds = append(cmds, m.handleKey(v))
 		}
-		cmds = append(cmds, m.handleKey(v))
+	case tea.PasteMsg:
+		if m.searching {
+			var cmd tea.Cmd
+			m.input, cmd = m.input.Update(v)
+			cmds = append(cmds, cmd)
+		}
 	case tea.MouseWheelMsg:
 		m.touched = true
 		switch v.Button {
@@ -443,10 +461,15 @@ func (m *Model) status() string {
 		return "error: " + m.err.Error()
 	case !m.touched && m.loaded > 0:
 		return "loaded in " + view.Clock(uint64(m.loaded))
-	case m.win != m.whole:
-		return view.Clock(m.win.X0-m.whole.FileX0) + " to " + view.Clock(m.win.X0+m.win.Span-m.whole.FileX0)
 	}
-	return ""
+	var parts []string
+	if s := m.searchStatus(); s != "" {
+		parts = append(parts, s)
+	}
+	if m.win != m.whole {
+		parts = append(parts, view.Clock(m.win.X0-m.whole.FileX0)+" to "+view.Clock(m.win.X0+m.win.Span-m.whole.FileX0))
+	}
+	return strings.Join(parts, "  ")
 }
 
 var (
@@ -504,7 +527,11 @@ func (m *Model) View() tea.View {
 		}
 		body = strings.Join(rows, "\n")
 	}
-	v := tea.NewView(title + "\n" + detailLine + "\n" + body + "\n" + dimStyle.Render(clip(m.helpLine(), m.width)))
+	last := dimStyle.Render(clip(m.helpLine(), m.width))
+	if m.searching {
+		last = m.input.View()
+	}
+	v := tea.NewView(title + "\n" + detailLine + "\n" + body + "\n" + last)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeAllMotion
 	return v
