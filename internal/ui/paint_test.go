@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"reflect"
 	"testing"
 
 	"flamingo/internal/ffprofile"
@@ -12,6 +13,13 @@ import (
 )
 
 const ms = uint64(1_000_000)
+
+// fine is a view of the small profile's 41 ms and rows rows in columns of a
+// microsecond: every bar and box of it starts and ends on a column's edge,
+// so its spans are the bars and boxes themselves.
+func fine(rows int) ntspanmap.View {
+	return ntspanmap.View{X0: 0, CellWidth: 1000, W: 41_000, Y0: -int64(rows - 1), RowHeight: 1, H: rows}
+}
 
 // loaded is a profile with what the pictures are made from.
 type loaded struct {
@@ -142,7 +150,7 @@ func TestOverviewSpansFollowTheOrder(t *testing.T) {
 		bars[i] = profile.Bars(l.p, l.runs[i], l.g, m)
 	}
 	main := uint16(l.g.Of[l.p.Stacks[l.p.Threads[0].Entries[0].Stack].Func])
-	got := OverviewSpans(bars, []int{1, 0}, paint)
+	got := OverviewSpans(bars, []int{1, 0}, l.g.Waiting, paint, fine(2), false)
 	want := []ntspanmap.Span{
 		// Thread 1 on row 0: it waits, and under the search is dimmed.
 		{Start: 2 * ms, End: 8 * ms, Y: 0, Size: 1, Layer: G + 0},
@@ -161,8 +169,19 @@ func TestOverviewSpansFollowTheOrder(t *testing.T) {
 		}
 	}
 	// A thread that is not in the order is not drawn.
-	if got := OverviewSpans(bars, []int{0}, paint); len(got) != 3 || got[0].Y != 0 {
+	if got := OverviewSpans(bars, []int{0}, l.g.Waiting, paint, fine(2), false); len(got) != 3 || got[0].Y != 0 {
 		t.Errorf("with thread 0 alone: %+v", got)
+	}
+	// Only the rows of the view are made, and only its time.
+	second := ntspanmap.View{X0: 4 * ms, CellWidth: 1000, W: 3000, Y0: -1, RowHeight: 1, H: 1}
+	if got, want := OverviewSpans(bars, []int{1, 0}, l.g.Waiting, paint, second, false), []ntspanmap.Span{{Start: 4 * ms, End: 5 * ms, Y: -1, Size: 1, Layer: main}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("row 1 from 4 ms to 7 ms: %+v, want %+v", got, want)
+	}
+	// With waiting hidden its bars are not made.
+	for _, s := range OverviewSpans(bars, []int{1, 0}, l.g.Waiting, paint, fine(2), true) {
+		if s.Y == 0 {
+			t.Errorf("with waiting hidden the waiting thread has the span %+v", s)
+		}
 	}
 }
 
@@ -172,7 +191,7 @@ func TestFlameSpansDimWhatDoesNotMatch(t *testing.T) {
 	G := uint16(len(l.g.Names))
 	boxes := profile.Boxes(l.p, l.runs[0])
 	main := uint16(l.g.Of[boxes[0].Func])
-	got := FlameSpans(boxes, l.g, profile.NewMatch(l.p, "work"), paint)
+	got := FlameSpans(boxes, l.g, profile.NewMatch(l.p, "work"), paint, fine(2))
 	want := []ntspanmap.Span{
 		{Start: 0, End: 5 * ms, Y: 0, Size: 1, Layer: G + main}, // main.main does not match
 		{Start: 0, End: 2 * ms, Y: -1, Size: 1, Layer: main},
@@ -186,9 +205,15 @@ func TestFlameSpansDimWhatDoesNotMatch(t *testing.T) {
 			t.Errorf("span %d is %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	for _, s := range FlameSpans(boxes, l.g, nil, paint) {
+	for _, s := range FlameSpans(boxes, l.g, nil, paint, fine(2)) {
 		if s.Layer >= G {
 			t.Errorf("with no search the span %+v is on a twin layer", s)
 		}
+	}
+	// Only the depths of the view are made.
+	deeper := fine(1)
+	deeper.Y0 = -1
+	if got := FlameSpans(boxes, l.g, nil, paint, deeper); len(got) != 2 || got[0].Y != -1 {
+		t.Errorf("depth 1 alone: %+v, want the two boxes of main.work", got)
 	}
 }

@@ -47,8 +47,8 @@ func (m *Model) searchKey(press tea.KeyPressMsg) tea.Cmd {
 }
 
 // apply makes query the search, or with an empty one clears it: both
-// pictures dim what does not match, so the bars and the spans are made
-// again.
+// pictures dim what does not match, so the bars are made again, and the
+// next picture has new spans.
 func (m *Model) apply(query string) {
 	m.match = profile.NewMatch(m.p, query)
 	m.share = 0
@@ -56,7 +56,7 @@ func (m *Model) apply(query string) {
 		m.share = m.match.Share(m.runs)
 	}
 	m.rebar()
-	m.respan()
+	m.request++
 }
 
 // searchStatus says what the search is and how much it found: the functions

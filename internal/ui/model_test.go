@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"nimbleterminal.dev/ntspanmap"
 
 	"flamingo/internal/ffprofile"
 	"flamingo/internal/profile"
@@ -65,10 +66,23 @@ func arrive(t *testing.T, m *Model) {
 		t.Fatal(err)
 	}
 	m.Update(frameMsg{
-		request: m.request, gen: m.gen, geometry: g, pixels: pixels, view: v,
+		request: m.request, geometry: g, pixels: pixels, view: v,
 		screen: m.screen, thread: m.thread, top: m.top,
 		img: image.NewNRGBA(image.Rect(0, 0, pixels.X, pixels.Y)),
 	})
+}
+
+// spansNow is the engine's spans of what the model asks for, as its next
+// render makes them.
+func spansNow(t *testing.T, m *Model) []ntspanmap.Span {
+	t.Helper()
+	g := m.geometry
+	pixels := view.Snap(g.Cells, g.Pixels)
+	v, err := view.Rows(m.win, -int64(m.top), g.Cells, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.spansFor(v)
 }
 
 func press(m *Model, keys ...string) (cmds []tea.Cmd) {
@@ -501,5 +515,60 @@ func TestTheLegendLeavesRoomForTheDetail(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 400, Height: 20})
 	if legend := ansi.Strip(m.legend(m.legendRoom())); strings.Contains(legend, " more") || strings.Count(legend, "■") != len(m.grouping.Names) {
 		t.Errorf("in 400 cells the legend is %q, want all %d groups", legend, len(m.grouping.Names))
+	}
+}
+
+// What is under the mouse is said with its group, in the group's colour:
+// the legend has room for few groups, and in a narrow terminal for none, so
+// this is where a colour is named.
+func TestHoverNamesTheGroupOfWhatIsUnderTheMouse(t *testing.T) {
+	m := smallModel(t, 100, 13)
+	main := m.grouping.Of[m.p.Stacks[m.p.Threads[0].Entries[0].Stack].Func]
+	over(t, m, 0, ms/2)
+	if m.hoverGroup != main {
+		t.Errorf("over thread 0: group %d, want main's %d", m.hoverGroup, main)
+	}
+	if detail := lines(m)[1]; strings.Count(detail, "■ main") != 2 {
+		t.Errorf("the line under the title %q, want main named with its swatch beside what is under the mouse, and in the legend", detail)
+	}
+	over(t, m, 1, 5*ms)
+	if m.hoverGroup != m.grouping.Waiting {
+		t.Errorf("over thread 1: group %d, want waiting", m.hoverGroup)
+	}
+	over(t, m, 1, 20*ms)
+	if m.hoverGroup != noGroup || strings.Count(lines(m)[1], "■ main") != 1 {
+		t.Errorf("over a hole: group %d and the line %q, want no group but the legend's", m.hoverGroup, lines(m)[1])
+	}
+	// On the flame chart it is the group of the box.
+	open(t, m, 0)
+	over(t, m, 1, ms/2)
+	if m.hoverGroup != main || strings.Count(lines(m)[1], "■ main") != 2 {
+		t.Errorf("over main.work's box: group %d and the line %q", m.hoverGroup, lines(m)[1])
+	}
+	// A terminal too narrow for a legend still says what the grey is.
+	narrow := smallModel(t, 30, 13)
+	if legend := narrow.legend(narrow.legendRoom()); legend != "" {
+		t.Fatalf("a terminal of 30 cells has the legend %q", legend)
+	}
+	over(t, narrow, 1, 5*ms)
+	detail := lines(narrow)[1]
+	if !strings.Contains(detail, "■ waiting (by name)") || ansi.StringWidth(detail) > 30 {
+		t.Errorf("in 30 cells the line under the title is %q, want it to name waiting (by name) and fit", detail)
+	}
+}
+
+// With waiting hidden there is nothing under the mouse where a thread waits.
+func TestHoverSaysNothingOfWaitingThatIsHidden(t *testing.T) {
+	m := smallModel(t, 100, 13)
+	if got := over(t, m, 1, 5*ms); !strings.Contains(got, "runtime.futex") {
+		t.Fatalf("over the waiting thread: %q", got)
+	}
+	press(m, "w")
+	arrive(t, m)
+	if m.hover != "" || m.hoverGroup != noGroup {
+		t.Errorf("with waiting hidden, over the waiting thread: %q in group %d, want nothing", m.hover, m.hoverGroup)
+	}
+	if got := over(t, m, 0, ms/2); !strings.Contains(got, "main.work") {
+		t.Errorf("with waiting hidden, over a working thread: %q", got)
 	}
 }

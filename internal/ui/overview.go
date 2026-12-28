@@ -24,15 +24,20 @@ func (m *Model) overviewLabels(top int) []string {
 
 // describeOverview says what the thread on a row was doing in the time
 // [x0, x1), which one cell of the picture shows: the first of its runs
-// there. It says nothing where the thread was not sampled.
-func (m *Model) describeOverview(row int, x0, x1 uint64) string {
+// there, and that run's group. It says nothing where the thread was not
+// sampled.
+func (m *Model) describeOverview(row int, x0, x1 uint64) (string, profile.GroupID) {
 	if row < 0 || row >= len(m.order) {
-		return ""
+		return "", noGroup
 	}
 	thread := m.order[row]
 	r, ok := runIn(m.runs[thread], x0, x1)
 	if !ok {
-		return ""
+		return "", noGroup
+	}
+	group := m.grouping.OfStack(m.p, r.Stack)
+	if m.hideWaiting && group == m.grouping.Waiting {
+		return "", noGroup // it is not drawn
 	}
 	th := m.p.Threads[thread]
 	what := "(no stack)"
@@ -44,7 +49,7 @@ func (m *Model) describeOverview(row int, x0, x1 uint64) string {
 		}
 		what = fmt.Sprintf("%s  %d %s", m.p.Funcs[node.Func].Name, node.Depth+1, frames)
 	}
-	return fmt.Sprintf("thread %s %d  %s  %s", th.Name, th.TID, view.Clock(max(x0, r.Start)-m.whole.FileX0), what)
+	return fmt.Sprintf("thread %s %d  %s  %s", th.Name, th.TID, view.Clock(max(x0, r.Start)-m.whole.FileX0), what), group
 }
 
 // runIn returns the first run that covers any of [x0, x1).

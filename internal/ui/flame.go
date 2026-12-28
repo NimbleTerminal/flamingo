@@ -38,7 +38,7 @@ func (m *Model) openThread(row int) {
 	m.boxes = profile.Boxes(m.p, m.runs[m.thread])
 	m.savedTop, m.top = m.top, 0
 	m.screen = flameScreen
-	m.respan()
+	m.request++
 }
 
 // back returns from a flame chart to the overview, on the window the flame
@@ -52,18 +52,6 @@ func (m *Model) back() {
 		return
 	}
 	m.screen, m.top = overviewScreen, m.savedTop
-	m.respan()
-}
-
-// respan makes the spans of the screen there is, for the scene to take with
-// its next picture.
-func (m *Model) respan() {
-	if m.screen == flameScreen {
-		m.spans = FlameSpans(m.boxes, m.grouping, m.match, m.paint)
-	} else {
-		m.spans = OverviewSpans(m.bars, m.order, m.paint)
-	}
-	m.gen++
 	m.request++
 }
 
@@ -90,10 +78,10 @@ func (m *Model) flameLabels(top int) []string {
 
 // describeFlame says what box is at a depth in the time [x0, x1), which one
 // cell of the picture shows: the first there.
-func (m *Model) describeFlame(depth int, x0, x1 uint64) string {
+func (m *Model) describeFlame(depth int, x0, x1 uint64) (string, profile.GroupID) {
 	b, ok := boxIn(m.boxes, int32(depth), x0, x1)
 	if !ok {
-		return ""
+		return "", noGroup
 	}
 	f := m.p.Funcs[b.Func]
 	where := f.File
@@ -103,7 +91,7 @@ func (m *Model) describeFlame(depth int, x0, x1 uint64) string {
 	if where != "" {
 		where += "  "
 	}
-	return fmt.Sprintf("%s  %s%s  depth %d", f.Name, where, view.Clock(b.End-b.Start), b.Depth)
+	return fmt.Sprintf("%s  %s%s  depth %d", f.Name, where, view.Clock(b.End-b.Start), b.Depth), m.grouping.Of[b.Func]
 }
 
 // boxIn returns the first box at depth that covers any of [x0, x1).

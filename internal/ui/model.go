@@ -56,12 +56,9 @@ type frameMsg struct {
 	screen screen
 	thread int
 	top    int
-	// gen is the spans the scene holds now, the model's gen when they were
-	// handed over, or 0 for none.
-	gen   uint64
-	scene *view.Scene
-	img   *image.NRGBA
-	err   error
+	scene  *view.Scene
+	img    *image.NRGBA
+	err    error
 	// fatal is set when err is that there is no scene to draw with: no
 	// GPU. No later render can do better.
 	fatal bool
@@ -116,14 +113,6 @@ type Model struct {
 	searching bool
 	input     textinput.Model
 
-	// spans is what the scene should draw, and gen counts its changes: a
-	// scene's map takes its spans once, so new spans, for another screen or
-	// search, are handed over with the next render. sceneGen is the gen of
-	// the spans the scene holds.
-	spans    []ntspanmap.Span
-	gen      uint64
-	sceneGen uint64
-
 	// A drag: while the left button is held down on the picture, the
 	// window follows the pointer from where each was at the press.
 	dragging  bool
@@ -162,11 +151,16 @@ type Model struct {
 	mouse    image.Point
 	hasMouse bool
 	hover    string
+	// hoverGroup is the group of what is under the mouse, or noGroup.
+	hoverGroup profile.GroupID
 }
+
+// noGroup is the group of nothing.
+const noGroup profile.GroupID = -1
 
 // New returns the program for a profile, whose file is called name.
 func New(p *profile.Profile, name string) (*Model, error) {
-	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, gen: 1, now: time.Now, input: newInput()}
+	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup}
 	x0, x1 := ^uint64(0), uint64(0)
 	for i, th := range p.Threads {
 		m.runs[i] = profile.Cover(th.Entries, p.Interval)
@@ -195,7 +189,6 @@ func New(p *profile.Profile, name string) (*Model, error) {
 	m.whole = view.Whole(x0, x1)
 	m.win = m.whole
 	m.rebar()
-	m.spans = OverviewSpans(m.bars, m.order, m.paint)
 
 	m.session = ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})
 	m.pic = ntpicture.New(ntpicture.Options{
@@ -358,8 +351,11 @@ func (m *Model) start() tea.Cmd {
 		return nil
 	}
 	m.inflight = true
-	f := frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, thread: m.thread, top: m.top, gen: m.sceneGen}
-	sc, style, spans, layers, gen := m.scene, m.style(), m.spans, m.paint.Layers, m.gen
+	f := frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, thread: m.thread, top: m.top}
+	// The spans are made for this view, one group to a column of it, so
+	// every picture has its own: a scene's map takes its spans once, and
+	// the scene makes a new one each time.
+	sc, style, spans, layers := m.scene, m.style(), m.spansFor(v), m.paint.Layers
 	return func() tea.Msg {
 		ctx := context.Background()
 		if sc == nil {
@@ -368,19 +364,22 @@ func (m *Model) start() tea.Cmd {
 				f.err, f.fatal = err, true
 				return f
 			}
-			f.gen = 0
 		}
 		f.scene = sc
-		if f.gen != gen {
-			f.gen = 0
-			if f.err = sc.SetSpans(spans, layers); f.err != nil {
-				return f
-			}
-			f.gen = gen
+		if f.err = sc.SetSpans(spans, layers); f.err != nil {
+			return f
 		}
 		f.img, f.err = sc.Render(ctx, pixels, v, style)
 		return f
 	}
+}
+
+// spansFor is the engine's spans of the screen there is, for the view v.
+func (m *Model) spansFor(v ntspanmap.View) []ntspanmap.Span {
+	if m.screen == flameScreen {
+		return FlameSpans(m.boxes, m.grouping, m.match, m.paint, v)
+	}
+	return OverviewSpans(m.bars, m.order, m.grouping.Waiting, m.paint, v, m.hideWaiting)
 }
 
 // handleFrame takes a render's result. A picture for what is still asked
@@ -391,7 +390,7 @@ func (m *Model) start() tea.Cmd {
 func (m *Model) handleFrame(f frameMsg) tea.Cmd {
 	m.inflight = false
 	if f.scene != nil {
-		m.scene, m.sceneGen = f.scene, f.gen
+		m.scene = f.scene
 	}
 	switch {
 	case f.fatal:
@@ -407,14 +406,14 @@ func (m *Model) handleFrame(f frameMsg) tea.Cmd {
 	m.on = &frame{request: f.request, geometry: f.geometry, pixels: f.pixels, view: f.view, screen: f.screen, thread: f.thread, top: f.top}
 	m.texts = m.names()
 	// The mouse has not moved, but what is under it has changed.
-	m.hover = m.describe()
+	m.hover, m.hoverGroup = m.describe()
 	return m.pic.SetImageImmutableFor(f.img, f.geometry)
 }
 
 // pointAt notes the terminal cell the mouse is over.
 func (m *Model) pointAt(cellX, cellY int) {
 	m.mouse, m.hasMouse = image.Pt(cellX, cellY), true
-	m.hover = m.describe()
+	m.hover, m.hoverGroup = m.describe()
 }
 
 // under returns the cell of the picture on screen that the mouse is over.
@@ -431,20 +430,20 @@ func (m *Model) under() (cellX, cellY int, ok bool) {
 }
 
 // describe says what the profile holds under the mouse, in the picture on
-// screen.
-func (m *Model) describe() string {
+// screen, and its group.
+func (m *Model) describe() (string, profile.GroupID) {
 	cellX, cellY, ok := m.under()
 	if !ok {
-		return ""
+		return "", noGroup
 	}
 	x0, x1, _, _ := view.CellRect(m.on.view, cellX, cellY, m.on.geometry.Cells, m.on.pixels)
 	switch {
 	case m.on.screen != m.screen:
 		// The picture on screen is of the screen just left.
-		return ""
+		return "", noGroup
 	case m.on.screen == flameScreen:
 		if m.on.thread != m.thread {
-			return ""
+			return "", noGroup
 		}
 		return m.describeFlame(m.on.top+cellY, x0, x1)
 	}
@@ -496,21 +495,25 @@ func (m *Model) View() tea.View {
 	}
 	title := titleStyle.Render("flamingo") + clip(fmt.Sprintf("  %s  %s  %s  %s", m.name, subject, view.Clock(m.whole.Span), m.status()), m.width-len("flamingo"))
 
-	// What is under the mouse on the left, and the legend on the right,
-	// which keeps its place whatever the detail says.
-	detail := m.hover
+	// What is under the mouse on the left, with its group in the group's
+	// colour, and the legend on the right, which keeps its place whatever
+	// the detail says.
+	detail, group := m.hover, ""
 	if detail == "" {
 		detail = "move the mouse over the picture to see what is there"
+	} else if m.hoverGroup != noGroup {
+		group = "  " + m.legendEntry(m.hoverGroup)
 	}
 	legend := m.legend(m.legendRoom())
-	room := m.width - lipgloss.Width(legend) - 2
-	if legend == "" {
-		room = m.width
+	room := m.width - lipgloss.Width(group)
+	if legend != "" {
+		room -= lipgloss.Width(legend) + 2
 	}
-	detailLine := dimStyle.Render(clip(detail, room))
+	detailLine := dimStyle.Render(clip(detail, room)) + group
 	if legend != "" {
 		detailLine += strings.Repeat(" ", max(m.width-lipgloss.Width(detailLine)-lipgloss.Width(legend), 2)) + legend
 	}
+	detailLine = ansi.Truncate(detailLine, m.width, "")
 
 	cells := m.geometry.Cells
 	body := view.Compose(m.pic, cells, m.texts)
@@ -545,16 +548,9 @@ func (m *Model) legendRoom() int { return m.width * 55 / 100 }
 // waiting first, then as many of the rest as fit, and how many more there
 // are. A group that is hidden is struck through.
 func (m *Model) legend(width int) string {
-	names := m.grouping.Names
-	entries := make([]string, len(names))
-	for g, name := range names {
-		c := m.paint.Colors[g]
-		swatch := lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))).Render("■")
-		label := nameStyle
-		if m.hideWaiting && profile.GroupID(g) == m.grouping.Waiting {
-			label = label.Strikethrough(true).Faint(true)
-		}
-		entries[g] = swatch + " " + label.Render(name)
+	entries := make([]string, len(m.grouping.Names))
+	for g := range entries {
+		entries[g] = m.legendEntry(profile.GroupID(g))
 	}
 	// The most groups that fit, with the count of the rest after them.
 	for n := len(entries); n > 0; n-- {
@@ -567,6 +563,17 @@ func (m *Model) legend(width int) string {
 		}
 	}
 	return ""
+}
+
+// legendEntry is a group's name beside a swatch of its colour.
+func (m *Model) legendEntry(g profile.GroupID) string {
+	c := m.paint.Colors[g]
+	swatch := lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))).Render("■")
+	label := nameStyle
+	if m.hideWaiting && g == m.grouping.Waiting && m.screen == overviewScreen {
+		label = label.Strikethrough(true).Faint(true)
+	}
+	return swatch + " " + label.Render(m.grouping.Names[g])
 }
 
 // gutterLabels is what is written left of each row of the picture on

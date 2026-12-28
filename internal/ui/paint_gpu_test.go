@@ -64,7 +64,7 @@ func TestTheTwoPicturesOfSmall(t *testing.T) {
 		}
 		return img
 	}
-	img := draw(OverviewSpans(bars, []int{0, 1}, paint), paint.Style(false))
+	img := draw(OverviewSpans(bars, []int{0, 1}, l.g.Waiting, paint, v, false), paint.Style(false))
 	if got := at(img, 0, 2500_000); !near(got, paint.Colors[main]) {
 		t.Errorf("overview, thread 0 at 2.5 ms: %v, want the colour of main %v", got, paint.Colors[main])
 	}
@@ -78,7 +78,7 @@ func TestTheTwoPicturesOfSmall(t *testing.T) {
 		t.Errorf("overview, thread 1 at 20 ms: %v, want the background: it is a hole", got)
 	}
 	// With waiting hidden its bars are gone and the rest is as it was.
-	img = draw(OverviewSpans(bars, []int{0, 1}, paint), paint.Style(true))
+	img = draw(OverviewSpans(bars, []int{0, 1}, l.g.Waiting, paint, v, true), paint.Style(true))
 	if got := at(img, 1, 5*ms); !near(got, background) {
 		t.Errorf("overview with waiting hidden, thread 1 at 5 ms: %v, want the background", got)
 	}
@@ -88,7 +88,7 @@ func TestTheTwoPicturesOfSmall(t *testing.T) {
 
 	// Thread 0's flame chart under the search "work".
 	m := profile.NewMatch(l.p, "work")
-	img = draw(FlameSpans(profile.Boxes(l.p, l.runs[0]), l.g, m, paint), paint.Style(false))
+	img = draw(FlameSpans(profile.Boxes(l.p, l.runs[0]), l.g, m, paint, v), paint.Style(false))
 	dim := paint.Colors[paint.Layer(main, true)]
 	if got := at(img, 0, 2500_000); !near(got, dim) {
 		t.Errorf("flame, depth 0 at 2.5 ms: %v, want main dimmed %v", got, dim)
@@ -98,5 +98,52 @@ func TestTheTwoPicturesOfSmall(t *testing.T) {
 	}
 	if got := at(img, 1, 2500_000); !near(got, background) {
 		t.Errorf("flame, depth 1 at 2.5 ms: %v, want the background", got)
+	}
+}
+
+// Zoomed out, a column of the picture is longer than many bars. The engine
+// adds the colours of the groups in a cell, so the bars as they are would
+// draw such a column in a colour that is no group's; the spans made for the
+// view draw it in one group's.
+func TestAColumnOfSeveralGroupsIsDrawnInOnesColour(t *testing.T) {
+	paint := NewPaint(14)
+	ctx := context.Background()
+	cells, pixels := image.Pt(10, 1), image.Pt(10, 2)
+	sc, err := view.NewScene(ctx, pixels)
+	if err != nil {
+		t.Fatalf("no scene: %v", err)
+	}
+	defer sc.Close()
+	// A thread that is in group 2 and group 3 by turns, a millisecond
+	// each, for 100 ms: a column of the picture is 10 ms.
+	var bars []profile.Bar
+	var exact []ntspanmap.Span
+	for i := range uint64(100) {
+		g := profile.GroupID(2 + i%2)
+		bars = append(bars, profile.Bar{Start: i * ms, End: (i + 1) * ms, Group: g, Matched: true})
+		exact = append(exact, ntspanmap.Span{Start: i * ms, End: (i + 1) * ms, Y: 0, Size: 1, Layer: paint.Layer(g, false)})
+	}
+	v, err := view.Rows(view.Whole(0, 100*ms), 0, cells, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draw := func(spans []ntspanmap.Span) color.NRGBA {
+		t.Helper()
+		if err := sc.SetSpans(spans, paint.Layers); err != nil {
+			t.Fatal(err)
+		}
+		img, err := sc.Render(ctx, pixels, v, paint.Style(false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img.NRGBAAt(5, 1)
+	}
+	// What the fix is for: the bars as they are make a colour of neither.
+	if got := draw(exact); near(got, paint.Colors[2]) || near(got, paint.Colors[3]) {
+		t.Fatalf("the bars as they are drew %v, one group's colour: the engine no longer adds colours, and this test should be thought about again", got)
+	}
+	got := draw(OverviewSpans([][]profile.Bar{bars}, []int{0}, 0, paint, v, false))
+	if !near(got, paint.Colors[2]) {
+		t.Errorf("the spans made for the view drew %v, want the colour of the group with the most time, and of equals the first, %v", got, paint.Colors[2])
 	}
 }

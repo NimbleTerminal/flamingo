@@ -5,6 +5,7 @@ package ui
 import (
 	"image/color"
 	"math"
+	"sort"
 
 	"nimbleterminal.dev/ntspanmap"
 
@@ -131,30 +132,61 @@ func relativeLuminance(c [4]uint8) float64 {
 	return 0.2126*linear(c[0]) + 0.7152*linear(c[1]) + 0.0722*linear(c[2])
 }
 
-// OverviewSpans returns the engine's spans of the overview: row r, the y
-// value −r, is thread order[r], and each of its bars is a span on its
-// group's layer, or the twin's where the bar does not match the search.
-func OverviewSpans(bars [][]profile.Bar, order []int, p Paint) []ntspanmap.Span {
-	n := 0
-	for _, thread := range order {
-		n += len(bars[thread])
-	}
-	spans := make([]ntspanmap.Span, 0, n)
-	for row, thread := range order {
-		for _, b := range bars[thread] {
-			spans = append(spans, ntspanmap.Span{Start: b.Start, End: b.End, Y: -int64(row), Size: 1, Layer: p.Layer(b.Group, !b.Matched)})
+// OverviewSpans returns the engine's spans of the overview for the view v:
+// row r, the y value −r, is thread order[r], and each of its bars is a span
+// on its group's layer, or the twin's where the bar does not match the
+// search. Only the rows and the time the view shows are made, and each
+// column of a row is of one layer (sampler): what matches the search before
+// what does not, so that a match is never lost in a column, then whatever
+// has the most time. With hideWaiting the waiting bars are left out, so that
+// the work they outweigh in a column shows.
+func OverviewSpans(bars [][]profile.Bar, order []int, waiting profile.GroupID, p Paint, v ntspanmap.View, hideWaiting bool) []ntspanmap.Span {
+	s := newSampler(v)
+	end := v.X0 + uint64(v.W)*v.CellWidth
+	for y := v.Y0 + int64(v.H) - 1; y >= v.Y0; y-- {
+		if y > 0 || -y >= int64(len(order)) {
+			continue
+		}
+		thread := bars[order[-y]]
+		s.row(y)
+		for i := sort.Search(len(thread), func(i int) bool { return thread[i].End > v.X0 }); i < len(thread) && thread[i].Start < end; i++ {
+			b := thread[i]
+			if hideWaiting && b.Group == waiting {
+				continue
+			}
+			rank := uint8(0)
+			if b.Matched {
+				rank = 1
+			}
+			s.add(b.Start, b.End, p.Layer(b.Group, !b.Matched), rank)
 		}
 	}
-	return spans
+	return s.spans()
 }
 
-// FlameSpans returns the engine's spans of a thread's flame chart: a box at
-// depth d is a span at the y value −d on its function's group's layer, or
-// the twin's where the function does not match the search.
-func FlameSpans(boxes []profile.Box, g *profile.Grouping, m *profile.Match, p Paint) []ntspanmap.Span {
-	spans := make([]ntspanmap.Span, len(boxes))
-	for i, b := range boxes {
-		spans[i] = ntspanmap.Span{Start: b.Start, End: b.End, Y: -int64(b.Depth), Size: 1, Layer: p.Layer(g.Of[b.Func], !m.Func(b.Func))}
+// FlameSpans returns the engine's spans of a thread's flame chart for the
+// view v: a box at depth d is a span at the y value −d on its function's
+// group's layer, or the twin's where the function does not match the search.
+// Only the depths and the time the view shows are made, and each column of a
+// row is of one layer: what matches before what does not, then the most
+// time. boxes are as profile.Boxes sorts them.
+func FlameSpans(boxes []profile.Box, g *profile.Grouping, m *profile.Match, p Paint, v ntspanmap.View) []ntspanmap.Span {
+	s := newSampler(v)
+	end := v.X0 + uint64(v.W)*v.CellWidth
+	for y := v.Y0 + int64(v.H) - 1; y >= v.Y0; y-- {
+		if y > 0 || -y > math.MaxInt32 {
+			continue
+		}
+		depth := int32(-y)
+		s.row(y)
+		for i := firstBox(boxes, depth, v.X0); i < len(boxes) && boxes[i].Depth == depth && boxes[i].Start < end; i++ {
+			b := boxes[i]
+			rank := uint8(0)
+			if m.Func(b.Func) {
+				rank = 1
+			}
+			s.add(b.Start, b.End, p.Layer(g.Of[b.Func], rank == 0), rank)
+		}
 	}
-	return spans
+	return s.spans()
 }

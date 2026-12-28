@@ -50,23 +50,28 @@ func TestEnterOpensTheThreadUnderTheMouseAndEscReturns(t *testing.T) {
 	if m.top != 1 {
 		t.Fatalf("scrolled to row %d, want 1", m.top)
 	}
-	gen, request := m.gen, m.request
+	request := m.request
 	open(t, m, 0) // the row on screen is the second thread
 	if m.thread != 1 || m.win != win || m.top != 0 {
 		t.Errorf("opened thread %d at %+v from row %d; want thread 1 at the overview's window %+v from row 0", m.thread, m.win, m.top, win)
 	}
-	if m.gen == gen || m.request == request {
-		t.Error("opening a thread asked for no new spans or no new picture")
+	if m.request == request {
+		t.Error("opening a thread asked for no new picture")
+	}
+	for _, s := range spansNow(t, m) {
+		if s.Y != 0 || s.Layer != uint16(m.grouping.Waiting) {
+			t.Errorf("the open thread only waits, and has the span %+v", s)
+		}
 	}
 	if got := lines(m)[0]; !strings.Contains(got, "thread worker 12") || strings.Contains(got, "2 threads") {
 		t.Errorf("title %q, want the open thread's name and id", got)
 	}
 	press(m, "+")
 	zoomed := m.win
-	gen = m.gen
+	request = m.request
 	press(m, "esc")
-	if m.screen != overviewScreen || m.win != zoomed || m.top != 1 || m.gen == gen {
-		t.Errorf("after Esc: screen %d at %+v from row %d; want the overview at the flame chart's window from row 1, with its spans again", m.screen, m.win, m.top)
+	if m.screen != overviewScreen || m.win != zoomed || m.top != 1 || m.request == request {
+		t.Errorf("after Esc: screen %d at %+v from row %d; want the overview at the flame chart's window from row 1, and a new picture", m.screen, m.win, m.top)
 	}
 	arrive(t, m)
 	if got := lines(m)[0]; !strings.Contains(got, "2 threads") {
@@ -324,16 +329,12 @@ func TestAPictureOfTheOtherScreenIsDropped(t *testing.T) {
 	g := m.geometry
 	pixels := view.Snap(g.Cells, g.Pixels)
 	v, _ := view.Rows(m.win, 0, g.Cells, pixels)
-	late := frameMsg{request: m.request, gen: m.gen, geometry: g, pixels: pixels, view: v, screen: flameScreen}
+	late := frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: flameScreen}
 	press(m, "esc")
 	on := m.on
 	m.Update(late)
 	if m.on != on {
 		t.Error("a picture of the flame chart was put on screen after Esc")
-	}
-	if m.sceneGen != 0 {
-		// The frame had no scene, so it says nothing of what a scene holds.
-		t.Errorf("sceneGen %d after a frame with no scene", m.sceneGen)
 	}
 }
 
