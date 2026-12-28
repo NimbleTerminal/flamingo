@@ -7,3 +7,8 @@
 /web/ghostty-web/
 /web/ntwebterm/
 /web/wasm_exec.js
+/dist/
+/.task/
+/web/LICENSE.txt
+/web/THIRD_PARTY_NOTICES.md
+.DS_Store

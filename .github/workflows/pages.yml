@@ -1,0 +1,68 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+env:
+  # The revision of ntspanmap checked out beside flamingo: see ci.yml.
+  NTSPANMAP_REF: a45300f58a833b270ed27ba2474d9a3d4fa54fca
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: flamingo
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: flamingo
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: NimbleTerminal/ntspanmap
+          ref: ${{ env.NTSPANMAP_REF }}
+          path: ntspanmap
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: flamingo/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: go-task/setup-task@v2
+        with:
+          version: '3.x'
+      # Validate the exact revision being deployed, including manual runs.
+      # task ci also builds the page; only upload it if all checks pass.
+      - name: Run CI checks and build the page
+        run: task ci
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: flamingo/web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

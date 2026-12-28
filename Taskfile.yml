@@ -1,32 +1,146 @@
+# flamingo - Copyright (c) 2026 Neomantra Corp.
 version: '3'
+
+env:
+  GOWORK: 'off'
+  GIT_PAGER: 'cat'
+
+vars:
+  EXE: '{{if eq OS "windows"}}.exe{{end}}'
+  GOLANGCI_LINT: github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 tasks:
   default:
-    desc: List the tasks
-    cmds:
-      - task --list
-    silent: true
-
-  build:
     desc: Build the flamingo program
     cmds:
-      - go build -o flamingo ./cmd/flamingo
+      - task: build
 
-  test:
-    desc: Run the tests that need no GPU
+  list:
+    desc: List available tasks
     cmds:
-      - go test -count=1 ./...
+      - task --list-all
 
-  test-gpu:
-    desc: Run every test, including those that draw on a GPU (never with -race)
+  ci:
+    desc: Run formatting, module, lint, vet, test, browser page, notices, build, and fuzz gates (no GPU needed)
     cmds:
-      - go test -tags webgpu -count=1 ./...
+      - task: fmt-check
+      - task: go-tidy-check
+      - task: go-verify
+      - task: lint
+      - task: check
+      - task: build
+      - task: fuzz
+
+  fmt:
+    desc: Format Go source
+    cmds:
+      - gofmt -w .
+
+  fmt-check:
+    desc: Check Go formatting and whitespace without changing files
+    cmds:
+      - |
+        set -eu
+        files=$(gofmt -l .)
+        if [ -n "$files" ]; then
+          printf '%s\n' "$files"
+          exit 1
+        fi
+      - git --no-pager diff --check
+
+  go-tidy:
+    desc: Tidy Go module dependencies
+    cmds:
+      - go mod tidy
+
+  go-tidy-check:
+    desc: Check dependency files without changing them
+    cmds:
+      - go mod tidy -diff
+
+  go-verify:
+    desc: Verify downloaded dependencies
+    cmds:
+      - go mod verify
+
+  lint:
+    desc: Run golangci-lint (.golangci.yml), the GPU tests included
+    cmds:
+      - go run {{.GOLANGCI_LINT}} run --build-tags webgpu ./...
+
+  vuln:
+    desc: Check modules against the Go vulnerability database (needs network)
+    cmds:
+      - go run {{.GOVULNCHECK}} ./...
+
+  build:
+    desc: Build every package and the flamingo program (CGO_ENABLED=0)
+    env:
+      CGO_ENABLED: '0'
+    cmds:
+      - go build -mod=readonly ./...
+      - go build -mod=readonly -o flamingo{{.EXE}} ./cmd/flamingo
+
+  run:
+    desc: 'Run flamingo in this terminal on the sample profile (needs a GPU; or: task run -- profile.json)'
+    cmds:
+      - task: build
+      - ./flamingo{{.EXE}} {{.CLI_ARGS | default "testdata/chronon-slice.json"}}
+
+  record-demo:
+    desc: Record docs/demo.tape and refresh docs/media/demo.gif and demo.png with ntrecord (needs a GPU)
+    preconditions:
+      - sh: command -v ntrecord
+        msg: Install ntrecord (brew install --cask nimbleterminal/tap/ntrecord).
+    cmds:
+      - task: build
+      - mkdir -p dist docs/media
+      - ntrecord validate docs/demo.tape
+      - ntrecord docs/demo.tape
+      - cp dist/demo.gif docs/media/demo.gif
+      - cp dist/demo.png docs/media/demo.png
 
   vet:
-    desc: Run go vet
+    desc: Run go vet, the GPU tests included (CGO_ENABLED=0)
+    env:
+      CGO_ENABLED: '0'
     cmds:
-      - go vet ./...
-      - go vet -tags webgpu ./...
+      - go vet -mod=readonly ./...
+      - go vet -mod=readonly -tags webgpu ./...
+
+  test:
+    desc: Run pure-Go (CGO_ENABLED=0) and race-detector test suites (no GPU needed)
+    cmds:
+      - task: test-no-cgo
+      - task: test-race
+
+  test-no-cgo:
+    desc: Run the test suite with CGO_ENABLED=0
+    env:
+      CGO_ENABLED: '0'
+    cmds:
+      - go test -mod=readonly -count=1 {{.CLI_ARGS}} ./...
+
+  test-race:
+    desc: Run the test suite under the race detector (CGO_ENABLED=1)
+    env:
+      CGO_ENABLED: '1'
+    cmds:
+      - go test -mod=readonly -race -count=1 {{.CLI_ARGS}} ./...
+
+  test-gpu:
+    desc: Run every test on the default GPU adapter, the GPU ones included (never with -race)
+    cmds:
+      - go test -mod=readonly -tags webgpu -count=1 {{.CLI_ARGS}} ./...
+
+  bench:
+    desc: 'Run the GPU benchmark of giving a scene new spans (never with -race; BENCHTIME and COUNT choose how long)'
+    vars:
+      BENCHTIME: '{{.BENCHTIME | default "20x"}}'
+      COUNT: '{{.COUNT | default "1"}}'
+    cmds:
+      - go test -mod=readonly -tags webgpu -run '^$' -bench . -benchtime {{.BENCHTIME}} -count {{.COUNT}} ./internal/view
 
   wasm:
     desc: Compile and vet for a browser (js/wasm)
@@ -35,8 +149,8 @@ tasks:
       GOOS: js
       GOARCH: wasm
     cmds:
-      - go vet ./...
-      - go build -o /dev/null ./cmd/flamingo
+      - go vet -mod=readonly ./...
+      - go build -mod=readonly -o /dev/null ./cmd/flamingo
 
   test-wasm:
     desc: Run the tests under Node js/wasm (no WebGPU there)
@@ -45,17 +159,23 @@ tasks:
       GOOS: js
       GOARCH: wasm
     cmds:
-      - 'go test -count=1 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...'
+      - 'go test -mod=readonly -count=1 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...'
 
-  build-site:
-    desc: Build the browser page into web/ (the viewer, the sample, and booba's terminal)
+  build-wasm:
+    desc: Build the browser binary and its sample profile into web/demos/
     cmds:
       - mkdir -p web/demos
-      - GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -o web/demos/flamingo.wasm ./cmd/flamingo
+      - GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -mod=readonly -o web/demos/flamingo.wasm ./cmd/flamingo
       - cp testdata/chronon-slice.json web/demos/sample.json
       - printf '{"flamingo.wasm":%s}\n' "$(wc -c < web/demos/flamingo.wasm | tr -d ' ')" > web/demos/sizes.json
+
+  build-wasm-site:
+    desc: Build the browser page into web/ (the viewer, the sample, booba's terminal, the licenses) and check it
+    cmds:
+      - task: build-wasm
       - rm -rf web/booba web/ghostty-web web/ntwebterm
       - go tool booba-assets --no-index web
+      - cp LICENSE.txt THIRD_PARTY_NOTICES.md web/
       - task: check-site
 
   check-site:
@@ -65,16 +185,57 @@ tasks:
       - node scripts/smoke-site.mjs
       - node scripts/smoke-site.mjs --bad
 
-  serve-site:
+  serve-wasm-site:
     desc: Build and serve the browser page at http://127.0.0.1:8000/ (this machine only)
     cmds:
-      - task: build-site
+      - task: build-wasm-site
       - python3 -m http.server 8000 --bind 127.0.0.1 --directory web
 
-  ci:
-    desc: Vet, test, build, and compile for a browser
+  notices:
+    desc: Regenerate THIRD_PARTY_NOTICES.md from the program's native and browser dependencies
+    cmds:
+      - go run ./internal/tools/notices > THIRD_PARTY_NOTICES.md
+
+  notices-check:
+    desc: Check generated notices without modifying tracked files
+    cmds:
+      - mkdir -p dist
+      - go run ./internal/tools/notices > dist/THIRD_PARTY_NOTICES.md
+      - cmp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
+
+  fuzz:
+    desc: 'Fuzz the reader, the model, the window, the labels, the sampler and the program itself, DURATION each (default 2s)'
+    vars:
+      DURATION: '{{default "2s" .DURATION}}'
+      TARGETS: >-
+        ./internal/ffprofile:FuzzRead
+        ./internal/profile:FuzzPipeline
+        ./internal/profile:FuzzCover
+        ./internal/profile:FuzzGroupName
+        ./internal/view:FuzzWindow
+        ./internal/view:FuzzLabels
+        ./internal/view:FuzzFitted
+        ./internal/ui:FuzzSampler
+        ./internal/ui:FuzzShortName
+        ./internal/ui:FuzzModel
+    env:
+      CGO_ENABLED: '0'
+      FLAMINGO_FUZZ_DURATION: '{{.DURATION}}'
+    cmds:
+      - for: { var: TARGETS }
+        cmd: go test -mod=readonly -run='^$' -fuzz='^{{index (splitList ":" .ITEM) 1}}$' -fuzztime="$FLAMINGO_FUZZ_DURATION" -parallel=2 {{index (splitList ":" .ITEM) 0}}
+
+  check:
+    desc: Vet, tests, browser compile and Node execution gates, the page's smoke tests, and dependency notices
     cmds:
       - task: vet
       - task: test
-      - task: build
       - task: wasm
+      - task: test-wasm
+      - task: build-wasm-site
+      - task: notices-check
+
+  clean:
+    desc: Remove generated binaries, dist artifacts, and the built parts of the browser page
+    cmds:
+      - rm -rf flamingo flamingo.exe dist .task web/demos web/booba web/ghostty-web web/ntwebterm web/wasm_exec.js web/LICENSE.txt web/THIRD_PARTY_NOTICES.md
