@@ -9,21 +9,15 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
+  GOTOOLCHAIN: local
   # flamingo uses ntspanmap from a checkout beside it (go.mod's replace),
   # until ntspanmap has a release to require. This is the revision of it
   # that is checked out: move it when flamingo needs a newer one.
   NTSPANMAP_REF: a45300f58a833b270ed27ba2474d9a3d4fa54fca
 jobs:
-  check:
-    name: Check (${{ matrix.os }}, Go ${{ matrix.go }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        go: ['1.27.5']
-    runs-on: ${{ matrix.os }}
-    env:
-      GOTOOLCHAIN: local
+  linux:
+    name: Check (ubuntu-latest, Go 1.27.5)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
@@ -41,7 +35,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go }}
+          go-version: '1.27.5'
           cache-dependency-path: flamingo/go.sum
       - uses: actions/setup-node@v7
         with:
@@ -51,5 +45,45 @@ jobs:
           version: '3.x'
       # The runners have no GPU. Tests that need one are behind the webgpu
       # tag and run only where someone runs `task test-gpu`.
+      - name: Run full CI
+        run: task ci
+
+  # macOS is a target, so everything runs there too: on Apple silicon, the
+  # only arm64 there is, and through the darwin side of the dependencies.
+  # Macs are the scarce runners, so this waits for Linux to pass: a commit
+  # that is broken everywhere never queues for one.
+  #
+  # Which Macs is a setting, not an edit: the repository or organization
+  # variable MACOS_RUNNER names the runner (nomac, say), and with none set
+  # it is GitHub's own.
+  macos:
+    name: Check (macOS on ${{ vars.MACOS_RUNNER || 'macos-latest' }}, Go 1.27.5)
+    needs: linux
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: flamingo
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: flamingo
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: NimbleTerminal/ntspanmap
+          ref: ${{ env.NTSPANMAP_REF }}
+          path: ntspanmap
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: flamingo/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: go-task/setup-task@v2
+        with:
+          version: '3.x'
       - name: Run full CI
         run: task ci

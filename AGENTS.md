@@ -79,6 +79,10 @@ until it has a release to require. CI checks out the revision named in
 `.github/workflows/ci.yml` and `pages.yml`: move both when flamingo needs a
 newer one.
 
+CI runs on Linux, and then on macOS once Linux has passed: Macs are the
+scarce runners. Which Macs is the repository or organization variable
+`MACOS_RUNNER` (`nomac`, say); with none set it is GitHub's `macos-latest`.
+
 ## Commands
 
 ```sh
