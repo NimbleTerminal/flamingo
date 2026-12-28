@@ -48,6 +48,10 @@ func NewScene(ctx context.Context, size image.Point) (*Scene, error) {
 	return &Scene{renderer: r}, nil
 }
 
+// Adapter says what the scene draws on: the adapter's name, its backend and
+// its kind. A kind of gputypes.DeviceTypeCPU is a software rasterizer.
+func (s *Scene) Adapter() gputypes.AdapterInfo { return s.renderer.AdapterInfo() }
+
 // SetSpans gives the scene the spans it draws, in place of any it had. A map
 // takes its spans once, so this makes a new map and closes the old one. On an
 // error the scene has no spans.

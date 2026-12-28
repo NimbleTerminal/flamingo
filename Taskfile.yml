@@ -132,6 +132,8 @@ tasks:
   test-gpu:
     desc: Run every test on the default GPU adapter, the GPU ones included (never with -race)
     cmds:
+      # First, which adapter that is: the rest pass on a software one too.
+      - go test -mod=readonly -tags webgpu -count=1 -v -run '^TestASceneNamesItsAdapter$' ./internal/view
       - go test -mod=readonly -tags webgpu -count=1 {{.CLI_ARGS}} ./...
 
   bench:
