@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"flamingo/internal/profile"
 )
@@ -199,5 +200,79 @@ func TestASearchSurvivesOpeningAThread(t *testing.T) {
 	}
 	if lit != 1 { // thread 0's one bar: main.main is on every stack of it
 		t.Errorf("back on the overview %d spans are lit, want thread 0's one bar", lit)
+	}
+}
+
+// The search line is the program's own to draw: the prompt, what is typed
+// with the cursor on it, and before anything is typed a hint.
+func TestTheSearchLineShowsWhatIsTypedAndItsCursor(t *testing.T) {
+	m := smallModel(t, 100, 13)
+	press(m, "/")
+	if got := lines(m)[12]; !strings.HasPrefix(got, "/") || !strings.Contains(got, "function") {
+		t.Errorf("the empty search line is %q, want the prompt and a hint", got)
+	}
+	press(m, "w", "o", "r", "k")
+	if got := strings.TrimRight(lines(m)[12], " "); got != "/work" {
+		t.Errorf("the search line is %q, want /work", got)
+	}
+	// The cursor is a cell in reverse: after the text, then on a letter.
+	reversed := func() string {
+		raw := strings.Split(m.View().Content, "\n")[12]
+		i := strings.Index(raw, "\x1b[7m")
+		if i < 0 {
+			t.Fatalf("the search line %q has no cursor", raw)
+		}
+		rest := raw[i+len("\x1b[7m"):]
+		return rest[:strings.Index(rest, "\x1b[")]
+	}
+	if got := reversed(); got != " " {
+		t.Errorf("the cursor at the end is on %q, want a space after the text", got)
+	}
+	press(m, "left", "left")
+	if got := reversed(); got != "r" {
+		t.Errorf("the cursor two to the left is on %q, want r", got)
+	}
+	// The line's own keys edit it.
+	press(m, "backspace", "x")
+	if got := m.input.Value(); got != "wxrk" {
+		t.Errorf("after backspace and x at the cursor: %q, want wxrk", got)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	if got := m.input.Value(); got != "rk" {
+		t.Errorf("after ctrl+u: %q, want what was after the cursor, rk", got)
+	}
+	// A paste goes in as one line.
+	m.Update(tea.PasteMsg{Content: "print\ner."})
+	if got := m.input.Value(); got != "print er.rk" {
+		t.Errorf("after a paste of two lines: %q, want print er.rk", got)
+	}
+	press(m, "enter")
+	if m.match == nil || m.match.Query != "print er.rk" {
+		t.Errorf("Enter applied %+v", m.match)
+	}
+}
+
+// A search longer than the terminal is wide keeps its cursor on screen, and
+// the line follows the terminal's width.
+func TestALongSearchKeepsItsCursorOnScreen(t *testing.T) {
+	m := smallModel(t, 100, 13)
+	press(m, "/")
+	for range 20 {
+		press(m, "a", "b", "c", "d", "e", "f")
+	}
+	press(m, "Z")
+	m.Update(tea.WindowSizeMsg{Width: 30, Height: 13})
+	got := lines(m)[12]
+	if w := ansi.StringWidth(got); w > 30 {
+		t.Errorf("the search line is %d cells in a terminal of 30: %q", w, got)
+	}
+	if !strings.Contains(got, "defZ") || !strings.HasPrefix(got, "/") {
+		t.Errorf("the search line %q does not show the prompt and the end of what was typed", got)
+	}
+	// With the cursor at the start, the start shows.
+	m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	got = lines(m)[12]
+	if w := ansi.StringWidth(got); w > 30 || !strings.HasPrefix(got, "/abcdef") {
+		t.Errorf("with the cursor at the start the search line is %q (%d cells)", got, w)
 	}
 }

@@ -49,7 +49,7 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 	case "esc", "backspace":
 		m.back()
 	case "/":
-		return m.startSearch()
+		m.startSearch()
 	}
 	return nil
 }

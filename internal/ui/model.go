@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"nimbleterminal.dev/ntconsole"
+	"nimbleterminal.dev/ntconsole/teaconsole"
 	"nimbleterminal.dev/ntpicture"
 	"nimbleterminal.dev/ntspanmap"
 
@@ -111,7 +112,7 @@ type Model struct {
 	match     *profile.Match
 	share     float64
 	searching bool
-	input     textinput.Model
+	input     *ntconsole.Editor
 
 	// A drag: while the left button is held down on the picture, the
 	// window follows the pointer from where each was at the press.
@@ -238,15 +239,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case k == "ctrl+c", k == "q" && !m.searching:
 			return m, tea.Sequence(m.pic.Close(), tea.Quit)
 		case m.searching:
-			cmds = append(cmds, m.searchKey(v))
+			m.searchInput(teaconsole.KeyFrom(v))
 		default:
 			cmds = append(cmds, m.handleKey(v))
 		}
 	case tea.PasteMsg:
 		if m.searching {
-			var cmd tea.Cmd
-			m.input, cmd = m.input.Update(v)
-			cmds = append(cmds, cmd)
+			m.searchInput(teaconsole.PasteFrom(v))
 		}
 	case tea.MouseWheelMsg:
 		m.touched = true
@@ -532,7 +531,7 @@ func (m *Model) View() tea.View {
 	}
 	last := dimStyle.Render(clip(m.helpLine(), m.width))
 	if m.searching {
-		last = m.input.View()
+		last = m.searchLine(m.width)
 	}
 	v := tea.NewView(title + "\n" + detailLine + "\n" + body + "\n" + last)
 	v.AltScreen = true

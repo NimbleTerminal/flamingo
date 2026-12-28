@@ -4,46 +4,84 @@ import (
 	"fmt"
 	"math"
 
-	"charm.land/bubbles/v2/textinput"
-	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
+	"nimbleterminal.dev/ntconsole"
 
 	"flamingo/internal/profile"
 )
 
-// newInput is the line a search is typed on, in place of the keys.
-func newInput() textinput.Model {
-	in := textinput.New()
+// newInput is the line a search is typed on, in place of the keys. It is
+// ntconsole's editor and not a Bubbles text input: that one brings in a
+// clipboard module that does not build for a browser.
+func newInput() *ntconsole.Editor {
+	in := ntconsole.NewEditor()
 	in.Prompt = "/"
 	in.Placeholder = "part of a function's name, then enter (esc to cancel)"
+	in.CharLimit = 256
 	return in
 }
 
 // startSearch opens the search line, empty.
-func (m *Model) startSearch() tea.Cmd {
+func (m *Model) startSearch() {
 	m.searching = true
 	m.input.Reset()
-	m.input.SetWidth(max(m.width-2, 1))
-	return m.input.Focus()
 }
 
-// searchKey is a key while the search line is open: Enter applies what is
-// typed, Esc closes the line and keeps the search there was, and every other
-// key is the line's.
-func (m *Model) searchKey(press tea.KeyPressMsg) tea.Cmd {
-	switch press.String() {
-	case "enter":
+// searchInput is a key or a paste while the search line is open: Enter
+// applies what is typed, Esc closes the line and keeps the search there was,
+// and everything else is the line's.
+func (m *Model) searchInput(k ntconsole.Key) {
+	switch ev := m.input.Update(k); ev.Kind {
+	case ntconsole.EventSubmit:
 		m.searching = false
-		m.input.Blur()
-		m.apply(m.input.Value())
-		return nil
-	case "esc":
+		m.apply(ev.Text)
+	case ntconsole.EventCancel:
 		m.searching = false
-		m.input.Blur()
-		return nil
 	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(press)
-	return cmd
+}
+
+var (
+	cursorStyle = lipgloss.NewStyle().Reverse(true)
+	promptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))
+)
+
+// searchLine draws the search line in width cells: the prompt, what is typed
+// with the cursor on it in reverse, or before anything is typed a hint. Of a
+// line longer than that, the part about the cursor shows.
+func (m *Model) searchLine(width int) string {
+	line, at := m.input.Line()
+	var prompt, text string
+	muted := false
+	for _, span := range line {
+		switch span.Role {
+		case ntconsole.RolePrompt:
+			prompt += span.Text
+		case ntconsole.RoleMuted:
+			text, muted = text+span.Text, true
+		default:
+			text += span.Text
+		}
+	}
+	at = min(max(at-len(prompt), 0), len(text))
+	before, under, after := text[:at], " ", ""
+	if at < len(text) {
+		under, _, _, _ = uniseg.FirstGraphemeClusterInString(text[at:], -1)
+		after = text[at+len(under):]
+	}
+	// The cursor's cell always shows: what is before it gives way first,
+	// from its left, and then what is after it.
+	room := max(width-ansi.StringWidth(prompt)-ansi.StringWidth(under), 0)
+	if w := ansi.StringWidth(before); w > room {
+		before = ansi.TruncateLeft(before, w-room+1, "…")
+	}
+	after = ansi.Truncate(after, max(room-ansi.StringWidth(before), 0), "…")
+	rest := lipgloss.NewStyle()
+	if muted {
+		rest = dimStyle
+	}
+	return promptStyle.Render(prompt) + rest.Render(before) + cursorStyle.Render(under) + rest.Render(after)
 }
 
 // apply makes query the search, or with an empty one clears it: both
