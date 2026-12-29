@@ -3,34 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>flamingo · a profile viewer in a terminal</title>
-  <link rel="icon" href="data:,">
+  <title>flamingo · a profile viewer</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2311151c'/%3E%3Crect x='2' y='3' width='12' height='3' fill='%23f29bb0'/%3E%3Crect x='2' y='7' width='8' height='3' fill='%234e9af1'/%3E%3Crect x='2' y='11' width='4' height='3' fill='%23f28e2b'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <header><a class="brand" href="./">flamingo<span>A recorded profile, drawn on the GPU in a terminal.</span></a><a href="https://github.com/NimbleTerminal/flamingo">Source ↗</a></header>
+  <header>
+    <a class="brand" href="./" title="flamingo: a recorded profile, drawn on the GPU in a terminal">flamingo</a>
+    <h1 id="title">no profile open</h1>
+    <span class="grow"></span>
+    <label id="choose" class="button" tabindex="0" title="Open a profile from your disk. It is read in this tab and sent nowhere.">Open…<input id="file" type="file" hidden></label>
+    <a id="sample" class="button" href="?sample" title="Three threads of gofmt over 600 ms: a small slice of a real capture">Sample</a>
+    <button id="keys" class="button" type="button" aria-controls="panel" aria-expanded="false" title="The keys, and what the page reads">Keys</button>
+    <a class="button quiet" href="https://github.com/NimbleTerminal/flamingo">Source ↗</a>
+  </header>
   <main>
-    <nav aria-label="Profiles">
-      <label id="choose" tabindex="0"><strong>Open a profile…</strong><span>Firefox Profiler JSON, as Chronon writes with <code>--format gecko</code>; pprof, as Go writes; or folded stacks. Gzipped or not: which it is is told from its bytes. Or drop a file anywhere on the page. It is read in this tab and sent nowhere.</span><input id="file" type="file" hidden></label>
-      <a id="sample" href="?sample"><strong>The sample</strong><span>Three threads of <code>gofmt</code> over 600 ms: a small slice of a real capture.</span></a>
-    </nav>
-    <section class="demo" aria-label="The viewer">
-      <div class="toolbar"><h1 id="title">No profile yet</h1><span><a id="restart" href="./">Another profile ↻</a></span></div>
-      <div class="stage">
-        <div class="terminal-frame">
-          <div id="terminal"></div>
-          <div id="loading"><label for="loading-bar">Downloading the viewer</label><progress id="loading-bar"></progress><span id="loading-percent"></span></div>
-        </div>
+    <section class="stage" aria-label="The viewer">
+      <div id="terminal"></div>
+      <div id="empty">
+        <h2>Drop a profile here</h2>
+        <p class="choices"><label class="button primary" for="file">Open a profile…</label><a class="button" href="?sample">Try the sample</a></p>
+        <p class="fine">Firefox Profiler JSON, as Chronon writes with <code>--format gecko</code>; pprof, as Go writes; or folded stacks. Gzipped or not.</p>
+        <p class="fine">It is read in this tab and sent nowhere.</p>
       </div>
-      <p id="status" role="status">Choose a profile, or the sample.</p>
-      <p id="help">Click the terminal to focus. + and − zoom in time, as does the wheel · ← and → move, and so does dragging the picture · ↑ and ↓ scroll the rows · 0 shows everything · Enter or a click on a thread opens its flame chart, and Esc goes back · / searches by function name · w hides waiting · g shows every group's colour · move the mouse over the picture to see what is there.</p>
-      <p id="needs">The picture is drawn with WebGPU in this tab: it needs a browser that has it (a current Chrome, Edge or Safari), on HTTPS or localhost.</p>
+      <div id="loading"><label for="loading-bar">Downloading the viewer</label><progress id="loading-bar"></progress><span id="loading-percent"></span></div>
     </section>
+    <aside id="panel" aria-label="Keys and about" hidden>
+      <p class="fine">In the viewer, <kbd>?</kbd> lists the keys of the screen you are on. Click the viewer first, so that it has the keyboard.</p>
+      <h2>Everywhere</h2>
+      <dl>
+        <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>select: a thread, a box, a row</dd>
+        <dt><kbd>/</kbd></dt><dd>search by function name; <kbd>n</kbd> <kbd>N</kbd> the next and the previous match</dd>
+        <dt><kbd>w</kbd></dt><dd>hide or count waiting</dd>
+        <dt><kbd>g</kbd></dt><dd>every group's colour</dd>
+        <dt><kbd>e</kbd></dt><dd>save what is added up as folded stacks: a download</dd>
+        <dt><kbd>Esc</kbd></dt><dd>back</dd>
+      </dl>
+      <h2>Along time: the threads, and one thread's flame chart</h2>
+      <dl>
+        <dt><kbd>+</kbd> <kbd>−</kbd>, wheel</dt><dd>zoom in time</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd>, drag</dt><dd>move earlier and later</dd>
+        <dt><kbd>0</kbd></dt><dd>the whole profile</dd>
+        <dt><kbd>Enter</kbd>, click</dt><dd>open the selected thread's flame chart</dd>
+        <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>on a flame chart, the box before and after</dd>
+        <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>mark a range of time, at the screen's edges</dd>
+        <dt><kbd>Space</kbd>, <kbd>a</kbd></dt><dd>mark a thread; every thread again</dd>
+      </dl>
+      <h2>Added up: of the range and the marked threads</h2>
+      <dl>
+        <dt><kbd>f</kbd></dt><dd>the merged flame graph; <kbd>Enter</kbd> zooms into a box, <kbd>i</kbd> inverts</dd>
+        <dt><kbd>t</kbd></dt><dd>the functions, as a table; <kbd>s</kbd> orders it</dd>
+        <dt><kbd>c</kbd></dt><dd>callers and callees of the selected function</dd>
+        <dt><kbd>v</kbd></dt><dd>a pprof profile's next sample type</dd>
+      </dl>
+      <h2>What it reads</h2>
+      <p>Firefox Profiler JSON, which has times and so every screen; pprof and folded stacks, which say how much and not when, and have the adding up. Gzipped or not: which it is is told from the file's bytes.</p>
+      <p id="needs">The picture is drawn with WebGPU in this tab: it needs a browser that has it (a current Chrome, Edge or Safari), on HTTPS or localhost.</p>
+      <h2>About</h2>
+      <p>The same program runs in a terminal: <code>flamingo profile.json</code>. See the <a href="https://github.com/NimbleTerminal/flamingo/blob/main/GUIDE.md">guide</a>.</p>
+      <p>Runs with <a href="https://github.com/NimbleTerminal/booba">booba</a> and <a href="https://github.com/NimbleTerminal/ntwebterm">ntwebterm</a>, and draws with <a href="https://github.com/NimbleTerminal/ntspanmap">ntspanmap</a>. <a href="LICENSE.txt">Code license</a> · <a href="THIRD_PARTY_NOTICES.md">Dependency licenses</a></p>
+      <p class="credit">Made with ❤️🤖🔥 by <a href="https://nimbleterminal.dev">Nimble Terminal</a></p>
+    </aside>
   </main>
-  <footer>
-    <span>Runs with <a href="https://github.com/NimbleTerminal/booba">booba</a> and <a href="https://github.com/NimbleTerminal/ntwebterm">ntwebterm</a>, and draws with <a href="https://github.com/NimbleTerminal/ntspanmap">ntspanmap</a>. The same program runs in a terminal: <code>flamingo profile.json</code>. <a href="LICENSE.txt">Code license</a> · <a href="THIRD_PARTY_NOTICES.md">Dependency licenses</a></span>
-    <span class="credit">Made with ❤️🤖🔥 by <a href="https://nimbleterminal.dev">Nimble Terminal</a></span>
-  </footer>
+  <footer><span id="status" role="status">Choose a profile, or the sample.</span><span class="fine">read in this tab · sent nowhere</span></footer>
   <script src="wasm_exec.js"></script>
   <script type="module" src="site.js"></script>
 </body>
