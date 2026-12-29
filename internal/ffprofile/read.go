@@ -15,7 +15,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"nimbleterminal.dev/flamingo/internal/profile"
 )
@@ -268,17 +267,7 @@ func read(r io.Reader) (*profile.Profile, error) {
 // clean returns a name with each control character replaced by the
 // replacement mark. Names are the profiled program's, and are written to a
 // terminal, where an escape sequence or a line break in one would be obeyed.
-func clean(s string) string {
-	if strings.IndexFunc(s, unicode.IsControl) < 0 {
-		return s
-	}
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return unicode.ReplacementChar
-		}
-		return r
-	}, s)
-}
+func clean(s string) string { return profile.CleanName(s) }
 
 // nanos returns ms milliseconds as whole nanoseconds, and whether they fit.
 func nanos(ms float64) (uint64, bool) {

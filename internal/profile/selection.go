@@ -98,6 +98,24 @@ func Weigh(p *Profile, runs [][]Run, s Selection, f Filter) *Weights {
 	return w
 }
 
+// Filtered returns what a filter counts of the weights, as weights of their
+// own: for weights that came from no runs, an untimed profile's.
+func (w *Weights) Filtered(p *Profile, f Filter) *Weights {
+	out := &Weights{Self: make([]uint64, len(w.Self))}
+	if f.Focus == nil {
+		out.NoStack = w.NoStack // which is not waiting, and matches no search
+	}
+	out.Total = out.NoStack
+	for s, self := range w.Self {
+		if self == 0 || (f.HideWaiting != nil && f.HideWaiting.OfStack(p, StackID(s)) == f.HideWaiting.Waiting) || (f.Focus != nil && !f.Focus.Stack(StackID(s))) {
+			continue
+		}
+		out.Self[s] = self
+		out.Total += self
+	}
+	return out
+}
+
 // Matched returns how much of the time has a function matching a search
 // somewhere on its stack: what a Filter with that Focus would have kept.
 // With no search, a nil m, it is all of the time.

@@ -7,6 +7,11 @@
 // terminals.
 package profile
 
+import (
+	"strings"
+	"unicode"
+)
+
 // FuncID indexes Profile.Funcs, and StackID Profile.Stacks.
 type (
 	FuncID  int32
@@ -45,15 +50,23 @@ type Thread struct {
 	Entries       []Entry
 }
 
-// Profile is a recorded profile.
+// Profile is a recorded profile. It is timed, with threads of samples that
+// each say when they were taken, or it is untimed, with measures: a file
+// that says only how much each stack weighs has no time to draw along.
 type Profile struct {
-	Interval uint64 // ns, the measured sampling interval, at least 1
+	Interval uint64 // ns, the measured sampling interval, at least 1; of a timed profile
 	Funcs    []Func
 	// Stacks is a prefix tree by function, shared by all threads: a stack
 	// is a node, and its callers are the node's parents. A parent comes
 	// before its children.
 	Stacks  []StackNode
 	Threads []Thread
+
+	// Measures is set for a profile whose samples have no times: what the
+	// file weighs its samples by, which for pprof is its sample types. It
+	// is nil for a timed profile. Shown is the one to show first.
+	Measures []Measure
+	Shown    int
 
 	// index finds a node by its parent and function. It is made from
 	// Stacks when first needed.
@@ -110,4 +123,48 @@ func (p *Profile) At(s StackID, depth int32) StackID {
 		s = p.Stacks[s].Parent
 	}
 	return s
+}
+
+// Measure is one weighing of an untimed profile's samples: so many
+// nanoseconds of CPU, bytes allocated, or samples counted. Samples with one
+// stack are added up when the file is read: with no time and no thread to
+// tell them apart, nothing is lost by it.
+type Measure struct {
+	// Name and Unit are the file's own: "cpu" and "nanoseconds",
+	// "alloc_space" and "bytes", "samples" and "count".
+	Name, Unit string
+	// Self is, for each StackID, the weight of the samples whose whole
+	// stack that is, and NoStack the weight of those with no stack.
+	Self    []uint64
+	NoStack uint64
+}
+
+// Timed reports whether the profile's samples say when they were taken. One
+// that has measures does not.
+func (p *Profile) Timed() bool { return len(p.Measures) == 0 }
+
+// Weights returns the measure as weights of its own, which every merged
+// view is made from.
+func (m Measure) Weights() *Weights {
+	w := &Weights{Self: append([]uint64(nil), m.Self...), NoStack: m.NoStack, Total: m.NoStack}
+	for _, v := range w.Self {
+		w.Total += v
+	}
+	return w
+}
+
+// CleanName returns a name from a file with its control characters
+// replaced. A function's or a thread's name is the profiled program's, and
+// is written to a terminal: a line break or an escape in one must not
+// reach it.
+func CleanName(s string) string {
+	if strings.IndexFunc(s, unicode.IsControl) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }

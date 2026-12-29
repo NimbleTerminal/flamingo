@@ -70,20 +70,35 @@ type Grouping struct {
 // NewGrouping gives the maxColoured groups with the most leaf time their own
 // id, 2 and up, most time first, and the rest Other. runs is each thread's.
 func NewGrouping(p *Profile, runs [][]Run, maxColoured int) *Grouping {
+	leaf := make([]uint64, len(p.Stacks))
+	for _, thread := range runs {
+		for _, r := range thread {
+			if r.Stack != NoStack {
+				leaf[r.Stack] += r.End - r.Start
+			}
+		}
+	}
+	return groupingOf(p, leaf, maxColoured)
+}
+
+// NewGroupingOf is NewGrouping for weights that came from no runs, an
+// untimed profile's: the groups with the most weight at the end of a stack
+// have their own id.
+func NewGroupingOf(p *Profile, w *Weights, maxColoured int) *Grouping {
+	return groupingOf(p, w.Self, maxColoured)
+}
+
+// groupingOf makes a grouping from each stack's own weight.
+func groupingOf(p *Profile, leaf []uint64, maxColoured int) *Grouping {
 	g := &Grouping{Names: []string{WaitingName, "other"}, Of: make([]GroupID, len(p.Funcs)), Waiting: 0, Other: 1}
 	names := make([]string, len(p.Funcs))
 	for f, fn := range p.Funcs {
 		names[f] = GroupName(fn)
 	}
 	leafTime := map[string]uint64{}
-	for _, thread := range runs {
-		for _, r := range thread {
-			if r.Stack == NoStack {
-				continue
-			}
-			if f := p.Stacks[r.Stack].Func; !waiting[p.Funcs[f].Name] && names[f] != "other" {
-				leafTime[names[f]] += r.End - r.Start
-			}
+	for s, weight := range leaf {
+		if f := p.Stacks[s].Func; weight > 0 && !waiting[p.Funcs[f].Name] && names[f] != "other" {
+			leafTime[names[f]] += weight
 		}
 	}
 	ranked := make([]string, 0, len(leafTime))
