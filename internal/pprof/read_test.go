@@ -246,6 +246,9 @@ func TestReadsWhatTheGoRuntimeWrites(t *testing.T) {
 		t.Errorf("allocateForTheHeapProfile has %d bytes of alloc_space on its stacks, want its 64 MiB", found)
 	}
 
+	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+		return // the runtime samples no CPU there: the profile would be empty
+	}
 	var cpu bytes.Buffer
 	if err := rpprof.StartCPUProfile(&cpu); err != nil {
 		t.Skip("a CPU profile is being taken already:", err)

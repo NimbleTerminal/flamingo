@@ -6,20 +6,24 @@
 //
 //	node scripts/smoke-site.mjs            the sample
 //	node scripts/smoke-site.mjs --bad      a file that is no profile
+//	node scripts/smoke-site.mjs --folded   folded stacks, which have no times
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const bad = process.argv.includes('--bad');
+const folded = process.argv.includes('--folded');
 vm.runInThisContext(await readFile('web/wasm_exec.js', 'utf8'));
 const go = new Go();
 let exitCode;
 go.exit = code => { exitCode = code; };
 let told;
 globalThis.flamingoFailed = message => { told = message; };
-const bytes = bad ? new TextEncoder().encode('{"not": "a profile"}') : new Uint8Array(await readFile('web/demos/sample.json'));
-globalThis.flamingoProfile = { name: bad ? 'notes.json' : 'sample.json', bytes };
+const bytes = bad ? new TextEncoder().encode('{"not": "a profile"}')
+  : folded ? new TextEncoder().encode('main;work;compute 42\nmain;work 8\nmain;wait;runtime.futex 100\n')
+  : new Uint8Array(await readFile('web/demos/sample.json'));
+globalThis.flamingoProfile = { name: bad ? 'notes.json' : folded ? 'stacks.folded' : 'sample.json', bytes };
 go.argv = ['flamingo', 'argument'];
 const { instance } = await WebAssembly.instantiate(await readFile('web/demos/flamingo.wasm'), go.importObject);
 const timeout = setTimeout(() => { console.error('timed out'); process.exit(1); }, 20000);
@@ -44,6 +48,20 @@ try {
       return test();
     };
     assert.ok(await until(() => output.includes('q quit')), 'the screen is drawn, down to the keys');
+    if (folded) {
+      // The format is told from the bytes, and a profile with no times
+      // opens on the merged graph and says why.
+      assert.ok(output.includes('stacks.folded'), 'the profile has the page\'s name for it');
+      assert.ok(output.includes('merged flame graph'), 'folded stacks open on the merged flame graph');
+      assert.ok(output.includes('samples (count)'), 'weighed by samples counted');
+      assert.ok(output.includes('this file has no times'), 'and the screen says why there is no overview');
+      bubbletea_write('q');
+      await Promise.race([running, delay(5000)]);
+      assert.equal(exitCode, 0, 'q quits cleanly');
+      console.log('folded stacks: told from the bytes, opened on the merged graph, and quit.');
+      clearTimeout(timeout);
+      process.exit(0);
+    }
     assert.ok(output.includes('sample.json'), 'the profile has the page\'s name for it');
     assert.ok(output.includes('3 threads'), 'the sample\'s three threads are counted');
     assert.ok(output.includes('waiting (by name)'), 'the legend names waiting');

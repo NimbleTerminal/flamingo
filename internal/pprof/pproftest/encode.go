@@ -129,8 +129,9 @@ func (p Profile) Encode() []byte {
 func Gzip(data []byte) []byte {
 	var b bytes.Buffer
 	zw := gzip.NewWriter(&b)
-	zw.Write(data)
-	zw.Close()
+	// Writing to a buffer does not fail.
+	_, _ = zw.Write(data)
+	_ = zw.Close()
 	return b.Bytes()
 }
 

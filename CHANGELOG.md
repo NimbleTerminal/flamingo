@@ -62,3 +62,11 @@
   sampled, and whether waiting is left out.
 - `--module <path>` dims everything outside a Go module on every screen, and
   `m` shows it again.
+- Reads pprof, as Go's `runtime/pprof` writes it, with a decoder of its own,
+  and folded stacks, a stack and a count to a line; `flamingo -` reads
+  standard input. The format is told from the file's bytes, gzipped or not.
+- Neither of those says when a sample was taken, and no time is made up for
+  them: such a profile opens on the merged flame graph of the whole file,
+  has the table and callers and callees, and says in a line why it has no
+  overview. Its weights are in the file's unit, written as time only when
+  the unit is one of time. `v` goes to a pprof profile's next sample type.

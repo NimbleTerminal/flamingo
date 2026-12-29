@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"bytes"
 	"image"
 	"strings"
 	"sync"
@@ -14,6 +15,9 @@ import (
 	"nimbleterminal.dev/ntspanmap"
 
 	"nimbleterminal.dev/flamingo/internal/ffprofile"
+	"nimbleterminal.dev/flamingo/internal/folded"
+	"nimbleterminal.dev/flamingo/internal/pprof"
+	"nimbleterminal.dev/flamingo/internal/pprof/pproftest"
 	"nimbleterminal.dev/flamingo/internal/profile"
 	"nimbleterminal.dev/flamingo/internal/view"
 )
@@ -67,7 +71,16 @@ var fuzzProfiles = sync.OnceValue(func() []*profile.Profile {
 		}
 		out = append(out, p)
 	}
-	return out
+	// And two with no times: pprof, of two sample types, and folded stacks.
+	p, err := pprof.Read(bytes.NewReader(pproftest.Small().Encode()))
+	if err != nil {
+		panic(err)
+	}
+	out = append(out, p)
+	if p, err = folded.Read(strings.NewReader("main;work;compute 42\nmain;work 8\nmain;wait;runtime.futex 100\n 5\n")); err != nil {
+		panic(err)
+	}
+	return append(out, p)
 })
 
 // FuzzModel is the program under any run of keys, mouse moves, clicks,
@@ -84,7 +97,7 @@ func FuzzModel(f *testing.F) {
 	f.Add(uint8(1), uint8(30), uint8(6), []byte{1, 5, 2, 9, 0, 0, 0, 10, 0, 4, 0, 0, 5, 0, 0, 0, 12, 0, 1, 200, 80, 9, 0, 0, 6, 3, 0, 1, 7, 2, 1, 0, 0})
 	f.Add(uint8(0), uint8(60), uint8(13), []byte{0, 11, 0, 7, 0, 0, 7, 1, 0, 0, 16, 0, 0, 12, 0, 2, 10, 4, 3, 10, 4, 3, 10, 4, 8, 10, 4, 9, 0, 0})
 	f.Fuzz(func(t *testing.T, which, width, height uint8, ops []byte) {
-		p := fuzzProfiles()[int(which)%2]
+		p := fuzzProfiles()[int(which)%4]
 		m, err := New(p, "fuzz.json")
 		if err != nil {
 			t.Fatal(err)
@@ -95,7 +108,7 @@ func FuzzModel(f *testing.F) {
 		}
 		keys := []string{"m", "+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " ",
 			"n", "N", "?", ",", ".", "<", ">",
-			"f", "t", "c", "i", "s", "[", "]", "a", "f", "t", "c"}
+			"f", "t", "c", "i", "s", "[", "]", "a", "f", "t", "c", "v"}
 		send := func(msg tea.Msg) { m.Update(msg) }
 		send(tea.WindowSizeMsg{Width: int(width), Height: int(height)})
 		check := func(step int, did string) {
@@ -130,7 +143,7 @@ func FuzzModel(f *testing.F) {
 					marked++
 				}
 			}
-			if marked != m.marked || (m.ranged && (m.rangeStart >= m.rangeEnd || m.rangeStart < m.whole.FileX0 || m.rangeEnd > m.whole.FileX1)) {
+			if marked != m.marked || (p.Timed() && m.ranged && (m.rangeStart >= m.rangeEnd || m.rangeStart < m.whole.FileX0 || m.rangeEnd > m.whole.FileX1)) {
 				t.Fatalf("step %d, %s: %d threads are marked and %d counted; the range is %d to %d", step, did, marked, m.marked, m.rangeStart, m.rangeEnd)
 			}
 			// A merged screen is of a selection, and a screen of time of none.
@@ -143,7 +156,11 @@ func FuzzModel(f *testing.F) {
 			// A thread is always selected, and on the overview its row is
 			// on screen. A selected box is one of the open thread's, and
 			// is looked at from a time inside it.
-			if m.sel < 0 || m.sel >= len(m.order) || (m.screen == overviewScreen && !m.tooSmall() && (m.sel < m.top || m.sel >= m.top+max(m.geometry.Cells.Y, 1))) {
+			if !p.Timed() {
+				if m.timed() || m.ranged || m.marked != 0 || m.measure < 0 || m.measure >= len(p.Measures) {
+					t.Fatalf("step %d, %s: a profile with no times is on screen %d, ranged %v, with %d marked, of measure %d", step, did, m.screen, m.ranged, m.marked, m.measure)
+				}
+			} else if m.sel < 0 || m.sel >= len(m.order) || (m.screen == overviewScreen && !m.tooSmall() && (m.sel < m.top || m.sel >= m.top+max(m.geometry.Cells.Y, 1))) {
 				t.Fatalf("step %d, %s: row %d of %d is selected, and the rows are from %d in %v", step, did, m.sel, len(m.order), m.top, m.geometry.Cells)
 			}
 			if m.boxed() {

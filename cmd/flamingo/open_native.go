@@ -12,7 +12,12 @@ import (
 )
 
 // open opens the profile at a path, and returns it with the name to show.
+// The path - is standard input, which another program is writing folded
+// stacks to, say.
 func open(path string) (io.ReadCloser, string, error) {
+	if path == "-" {
+		return io.NopCloser(os.Stdin), "standard input", nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, "", err

@@ -116,7 +116,10 @@ func (m *Model) searchStatus() string {
 	}
 	// On a merged screen the share is of what the screen adds up.
 	share, of := m.searchShare, "sampled time"
-	if !m.timed() {
+	switch {
+	case !m.p.Timed():
+		share, of = m.matchedShare(), "the file"
+	case !m.timed():
 		share, of = m.matchedShare(), "the selection"
 	}
 	if m.match.Count == 1 {

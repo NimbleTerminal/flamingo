@@ -186,6 +186,7 @@ tasks:
       - node --check web/site.js
       - node scripts/smoke-site.mjs
       - node scripts/smoke-site.mjs --bad
+      - node scripts/smoke-site.mjs --folded
 
   serve-wasm-site:
     desc: Build and serve the browser page at http://127.0.0.1:8000/ (this machine only)
@@ -206,11 +207,14 @@ tasks:
       - cmp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
 
   fuzz:
-    desc: 'Fuzz the reader, the model, the merged views, the window, the labels, the sampler and the program itself, DURATION each (default 2s)'
+    desc: 'Fuzz the readers, the model, the merged views, the window, the labels, the sampler and the program itself, DURATION each (default 2s)'
     vars:
       DURATION: '{{default "2s" .DURATION}}'
       TARGETS: >-
         ./internal/ffprofile:FuzzRead
+        ./internal/pprof:FuzzRead
+        ./internal/folded:FuzzRead
+        ./internal/formats:FuzzRead
         ./internal/profile:FuzzPipeline
         ./internal/profile:FuzzMerge
         ./internal/profile:FuzzCover

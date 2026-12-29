@@ -31,8 +31,10 @@ engine, and is the same program in a terminal and, built for
   functions match and what share of the time they are on the stack for.
 
 It reads Firefox Profiler JSON, which
-[Chronon](https://github.com/hudson-trading/chronon) writes. It is an
-exploration: small, and expected to change.
+[Chronon](https://github.com/hudson-trading/chronon) writes, and with times
+in it has every screen. It also reads pprof, which Go writes, and folded
+stacks, which say how much and not when: of those it has the adding up. It
+is an exploration: small, and expected to change.
 
 [**Try it in your browser →**](https://nimbleterminal.github.io/flamingo/) · [Guide](./GUIDE.md) · [Changelog](./CHANGELOG.md) · [Architecture & Invariants](./AGENTS.md)
 
@@ -64,9 +66,12 @@ half blocks.
 
 Version 0.1.0 is not released, and everything may change.
 
-- **One input.** Firefox Profiler "processed profile" JSON, version 57,
-  gzipped or not. Only Chronon's output has been tried; a file of another
-  version or shape is refused with a line that says what was found.
+- **Three inputs**, gzipped or not, told apart by their bytes. Firefox
+  Profiler "processed profile" JSON, version 57: only Chronon's output has
+  been tried. pprof: tried on the heap and CPU profiles Go's runtime writes.
+  Folded stacks, a stack and a count to a line. A file that is none of
+  them, or of a version or shape not known, is refused with a line that
+  says what was found.
 - **Where it has been run.** Under a terminal recorder, and in a headless
   Chrome with WebGPU. It has not yet been tried by hand in a terminal
   window, nor in Safari or Edge.
@@ -88,6 +93,8 @@ Open it:
 ```sh
 flamingo profile.json
 flamingo --module github.com/you/app profile.json    # dim what is not yours
+flamingo cpu.pb.gz                                   # pprof: no times, so the merged views only
+perf script | inferno-collapse-perf | flamingo -     # folded stacks, from standard input
 task run                    # the sample in this repository
 task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 ```
@@ -112,6 +119,7 @@ task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 | on the merged graph: `Enter`, `Esc`, `i` | zoom into the selected box, back out, invert |
 | on the table: `s`, `Enter` | order by own time, total or name; search for the selected function |
 | `m` | with `--module`, dim what is outside the module, or not |
+| `v` | of a pprof profile, its next sample type |
 | `g` | show the whole legend, every group, on lines of its own; again to fold it |
 | `?` | list the keys of the screen in view |
 | `q` | quit |
@@ -120,8 +128,8 @@ The line under the title says what is under the mouse, or what is selected,
 and its group. The rows and the time on screen follow the selection. The
 [guide](./GUIDE.md) goes through each screen.
 
-In a browser the page opens a profile you choose from your disk, or drop on
-it, or the sample. The file is read in the tab and handed to the program; it
+In a browser the page opens a profile of any of the three formats that you
+choose from your disk, or drop on it, or the sample. The file is read in the tab and handed to the program; it
 is sent nowhere.
 
 ## How it works
@@ -129,6 +137,8 @@ is sent nowhere.
 | Part | What it does |
 | --- | --- |
 | `internal/ffprofile` | Reads the JSON into threads, functions, stacks and samples. Refuses what it does not know |
+| `internal/pprof`, `internal/folded` | Read pprof, with a decoder of its own, and folded stacks, into functions, stacks and a weight for each stack: neither has times |
+| `internal/formats` | Tells which of the three a file is from its bytes |
 | `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search, and a selection's time added up by stack: a merged tree, a function table, callers and callees. No GPU and no terminal |
 | `internal/view` | The window of time, the GPU scene, a view with a row for each terminal row, and where names go over the picture |
 | `internal/ui` | The program: a Bubble Tea model with the screens, the selection, the legend and the search |
@@ -162,7 +172,7 @@ through a change of screen, a late picture and a search.
 `scripts/smoke-site.mjs` runs the browser build headless in Node, where there
 is no WebGPU.
 
-The fuzz targets read any bytes as a profile, make the pictures' data from
+The fuzz targets read any bytes as a profile of each format, make the pictures' data from
 any profile, add up any selection of any profile, move the window of time
 with any run of zooms, drags and reveals, lay names out over any boxes, and
 drive the whole program with any run of keys, mouse events, pastes and
@@ -184,6 +194,12 @@ capture.
   of its own.
 - **Recorded profiles only.** No live profiles, and no control of the
   profiler.
+- **pprof and folded stacks have no times**, so no overview and no flame
+  chart: they open on the merged flame graph of the whole file. Their
+  weights are in the file's own unit, and written as time only when that
+  unit is one of time. pprof's labels are not read, so its samples are not
+  told apart by thread, and a difference of two profiles, with values below
+  zero, is refused.
 - **No difference of two profiles**, and nothing is written out: the merged
   views are on screen only.
 - **`--module` is the terminal's.** The browser page has no way to name a

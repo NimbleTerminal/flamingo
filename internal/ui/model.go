@@ -179,6 +179,9 @@ type Model struct {
 	module    string
 	inModule  []bool
 	moduleOff bool
+	// measure is which of an untimed profile's measures is shown, an index
+	// into p.Measures.
+	measure int
 	// keyed is whether a key moved the selection since the mouse last
 	// moved: then the line under the title is the selection's.
 	keyed bool
@@ -260,6 +263,13 @@ func New(p *profile.Profile, name string) (*Model, error) {
 	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup, hit: -1}
 	m.selBox = -1
 	m.marks = make([]bool, len(p.Threads))
+	if !p.Timed() {
+		if err := m.untimed(); err != nil {
+			return nil, err
+		}
+		m.picture()
+		return m, nil
+	}
 	x0, x1 := ^uint64(0), uint64(0)
 	for i, th := range p.Threads {
 		m.runs[i] = profile.Cover(th.Entries, p.Interval)
@@ -296,7 +306,12 @@ func New(p *profile.Profile, name string) (*Model, error) {
 		m.nameWidth = max(m.nameWidth, lipgloss.Width(th.Name)+1+len(strconv.FormatInt(th.TID, 10)))
 	}
 	m.rebar()
+	m.picture()
+	return m, nil
+}
 
+// picture makes the picture's place on screen.
+func (m *Model) picture() {
 	m.session = ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})
 	m.pic = ntpicture.New(ntpicture.Options{
 		Session:  m.session,
@@ -309,7 +324,6 @@ func New(p *profile.Profile, name string) (*Model, error) {
 		},
 	})
 	m.geometry = m.pic.RasterGeometry()
-	return m, nil
 }
 
 // rebar makes every thread's bars again, under the search there is.
@@ -445,9 +459,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) headerRows() int { return headerRows + m.legendLines + m.rulerRows() }
 
 // rulerRows is the lines the range's ruler has: one, on a screen of time
-// with a range marked, in a terminal with room for it.
+// with a range marked, in a terminal with room for it. A profile with no
+// times has the line that says so in its place.
 func (m *Model) rulerRows() int {
-	if m.ranged && m.timed() && m.height > headerRows+helpRows+1 {
+	if ((m.ranged && m.timed()) || !m.p.Timed()) && m.height > headerRows+helpRows+1 {
 		return 1
 	}
 	return 0
@@ -764,7 +779,11 @@ func (m *Model) View() tea.View {
 		detailLine += strings.Repeat(" ", max(m.width-lipgloss.Width(detailLine)-lipgloss.Width(legend), 2)) + legend
 	}
 	detailLine = ansi.Truncate(detailLine, m.width, "")
-	if m.rulerRows() > 0 {
+	switch {
+	case m.rulerRows() == 0:
+	case !m.p.Timed():
+		whole += dimStyle.Render(clip(m.untimedNote(), m.width)) + "\n"
+	default:
 		whole += m.ruler() + "\n"
 	}
 
@@ -928,7 +947,7 @@ func (m *Model) describeSelection() (string, profile.GroupID) {
 		if f.File != "" {
 			where = "  " + f.File
 		}
-		return fmt.Sprintf("%s%s  self %s  total %s", f.Name, where, view.Clock(r.Self), view.Clock(r.Total)), m.grouping.Of[r.Func]
+		return fmt.Sprintf("%s%s  self %s  total %s", f.Name, where, m.amount(r.Self), m.amount(r.Total)), m.grouping.Of[r.Func]
 	}
 	thread := m.order[m.sel]
 	th := m.p.Threads[thread]

@@ -180,7 +180,8 @@ func decode(data []byte) (*profile.Profile, error) {
 		return nil, bad("it is empty")
 	case isText(data):
 		// The profiles older tools wrote are text. They are not read.
-		return nil, bad("it is text and not a protocol buffer: it begins %q", profile.CleanName(string(data[:min(len(data), 24)])))
+		line, _, _ := bytes.Cut(bytes.TrimLeft(data, " \t\r\n"), []byte("\n"))
+		return nil, bad("it is text and not a protocol buffer: it begins %q", profile.CleanName(string(line[:min(len(line), 24)])))
 	}
 	var (
 		types     []valueType

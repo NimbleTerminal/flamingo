@@ -53,7 +53,19 @@ chronon run --format gecko -o profile.json -- your-program
 chronon replay profile.bin -f gecko -o profile.json
 ```
 
-Record without `--gecko-skip-idle`. That option leaves out the samples of
+It also reads two formats that say how much each stack weighs and not when:
+pprof, which Go's `runtime/pprof`, `net/http/pprof` and `go test
+-cpuprofile` write, and folded stacks, the lines of a stack and a count that
+`inferno-collapse-perf`, `stackcollapse-perf.pl` and many profilers write.
+Any of the three may be gzipped. Which it is is told from the file's bytes,
+not its name.
+
+```sh
+flamingo cpu.pb.gz
+perf script | inferno-collapse-perf | flamingo -
+```
+
+For Chronon: record without `--gecko-skip-idle`. That option leaves out the samples of
 idle threads, and nothing in the file says so: a thread that slept would look
 as if it had not existed.
 
@@ -66,14 +78,40 @@ flamingo profile.json
 The repository has a small one to try, three threads of `gofmt` over 600 ms
 cut from a real capture: `task run`, or `flamingo testdata/chronon-slice.json`.
 
-A file that is not such a profile is refused with one line that says what was
-found, before the screen is taken over:
+A file that is not a profile it reads is refused with one line that says
+what was found, before the screen is taken over:
 
 ```
 flamingo: notes.json: not a Firefox Profiler profile this program reads: no meta.preprocessedProfileVersion
 ```
 
-Only Chronon's output has been tried. Another writer's file of the same
+### A profile with no times
+
+```
+flamingo  cpu.pb.gz  merged flame graph  cpu (nanoseconds)  1.204 s
+main.main  /src/app/main.go  self 0 ns  total 1.100 s  91% of the file
+this file has no times: its samples are added up, and there is no overview and no flame chart  (2 of its 2 sample types: v for the next)
+```
+
+pprof and folded stacks have no time to draw along, and flamingo does not
+make one up. Such a profile opens on the merged flame graph of the whole
+file ([section 7](#7-the-merged-flame-graph)), with the table of functions
+and callers and callees beside it, and a line under the detail says why
+there is nothing else. Nothing can be marked: the selection is the file.
+
+- **The unit is the file's.** The title names what the samples are weighed
+  by and in what: `cpu (nanoseconds)`, `alloc_space (bytes)`,
+  `samples (count)`. A weight is written as time only when the unit is one
+  of time, as bytes when it is bytes, and otherwise as the number it is.
+- **A pprof profile has several sample types**, a heap profile four. `v`
+  goes to the next. The first shown is the one the file names, or its last,
+  as pprof's own tools have it.
+- **A function that was inlined** is a box below the function it was
+  inlined into, as if it had been called. An address that was never given a
+  function is named by the address.
+- **Waiting is still a guess from names**, and `w` still leaves it out.
+
+Of the JSON, only Chronon's output has been tried. Another writer's file of the same
 version should read: without Chronon's record of its real sampling interval,
 the file's `meta.interval` is used, and a sample with no weight counts as
 one.

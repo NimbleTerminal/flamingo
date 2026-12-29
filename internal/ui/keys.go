@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"strings"
 	"time"
@@ -118,6 +119,11 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 			m.rebar()
 			m.texts = m.names()
 			m.request++
+		}
+	case "v":
+		if n := len(m.p.Measures); n > 1 {
+			m.measure = (m.measure + 1) % n
+			m.remerge()
 		}
 	case "i":
 		if m.screen == graphScreen {
@@ -234,6 +240,17 @@ func (m *Model) helpLine(width int) string {
 		items = []item{{"↑/↓ ←/→ select", 5}, {"enter its callers", 3}, {"w waiting", 4}, {"/ search", 1}, match, {"g groups", 6}, {"esc back", 2}}
 	default:
 		items = []item{{"+/- zoom", 4}, {"←/→ pan", 5}, {"↑/↓ select", 6}, {"0 all", 7}, {"w waiting", 3}, {"/ search", 1}, match, {"[ ] range", 4}, {"f graph", 3}, {"t table", 3}, {"g groups", 2}, {"enter open", 2}}
+	}
+	if len(m.p.Measures) > 1 {
+		items = append(items, item{"v type", 3})
+	}
+	if !m.p.Timed() && len(m.back) == 0 {
+		// There is nothing for Esc to go back to.
+		for i, it := range items {
+			if it.text == "esc back" {
+				items[i] = item{}
+			}
+		}
 	}
 	items = append(items, item{"? keys", 1}, item{"q quit", 0})
 	for cut := 8; ; cut-- {
@@ -374,6 +391,9 @@ func (m *Model) helpKeys() []string {
 	}
 	if m.inModule != nil {
 		keys = append(keys, "m                dim, or not, what is outside "+m.module)
+	}
+	if n := len(m.p.Measures); n > 1 {
+		keys = append(keys, fmt.Sprintf("v                the next of the file's %d sample types", n))
 	}
 	return append(keys, "q                quit")
 }

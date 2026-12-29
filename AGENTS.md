@@ -10,6 +10,10 @@ Project rules and architectural invariants for agents and humans working on
    `waiting (by name)` (`profile.WaitingName`). Where a thread was not
    sampled the picture is empty: `profile.Cover` leaves a hole between two
    samples that are too far apart and never draws across it.
+   A file that says how much and not when is untimed
+   (`profile.Profile.Measures`): no time axis is made up for it, and its
+   weights are written as time only when the file's unit is one of time
+   (`ui.amount`).
    A merged screen has no time across and never looks as if it had: its
    title says what was added up, of which threads and what range, how much
    time was sampled, and whether waiting is left out
@@ -32,14 +36,15 @@ Project rules and architectural invariants for agents and humans working on
    Do not hand the engine bars or boxes as they are.
 5. **Names from a file are untrusted text.**
    A function's or a thread's name is the profiled program's and is written
-   to a terminal. `ffprofile.Read` replaces control characters
-   (`TestReadTakesControlCharactersOutOfNames`), and `view.Compose` cuts a
+   to a terminal. Every reader replaces control characters with
+   `profile.CleanName` (`TestReadTakesControlCharactersOutOfNames`), and `view.Compose` cuts a
    label to its cells by the screen's own widths (`FuzzFitted`).
 6. **A file that cannot be shown is one line in the shell.**
    `cmd/flamingo` reads the profile and builds the model before the screen
-   is taken over. Every refusal of the reader wraps `ffprofile.ErrFormat`
-   and names what was found (`FuzzRead`). The reader does not guess at a
-   version or shape it does not know.
+   is taken over. Every refusal of a reader wraps its `ErrFormat` and names
+   what was found (each has a `FuzzRead`; `formats.Refused`). A reader does
+   not guess at a version or shape it does not know, and the format is told
+   from the bytes, never from the file's name.
 7. **GPU tests are tagged, and only CI's Macs have a GPU.**
    Tests that need a device are behind the `webgpu` build tag and never run
    with `-race`. `task ci` runs everything else, and CI's macOS job runs
@@ -69,6 +74,8 @@ Project rules and architectural invariants for agents and humans working on
 | --- | --- |
 | `cmd/flamingo/` | The program: reads the file (`open_native.go`), or takes it from the page (`open_js.go`), and runs the model through booba |
 | `internal/ffprofile/` | The reader of Firefox Profiler JSON |
+| `internal/pprof/`, `internal/folded/` | The readers of pprof, with its own decoder of that one message, and of folded stacks. Both give a profile with no times: `profile.Profile.Measures`. `pprof/pproftest` writes small pprof profiles for tests |
+| `internal/formats/` | Tells which format a file is from its bytes, and reads it |
 | `internal/profile/` | The model, `Cover`, groups, flame boxes, overview bars, search, and a selection's time added up: `Weigh`, the merged tree and its inverse, the function table, callers and callees. No GPU |
 | `internal/view/` | The window of time, the GPU scene, `Rows`, `Labels`, `Compose`. `window.go` and `scene.go` are adapted from ntspanmap's example viewer |
 | `internal/ui/` | The Bubble Tea model: the overview and a flame chart, the selection (`range.go`), the merged screens (`merged.go`), the paint, the column sampler, the legend, the search line |

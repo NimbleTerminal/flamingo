@@ -76,7 +76,12 @@ func (m *Model) weigh() {
 	if m.hideWaiting {
 		f.HideWaiting = m.grouping
 	}
-	m.of.w = profile.Weigh(m.p, m.runs, m.of.sel, f)
+	if m.p.Timed() {
+		m.of.w = profile.Weigh(m.p, m.runs, m.of.sel, f)
+	} else {
+		// A profile with no times is weighed already, by its file.
+		m.of.w = m.p.Measures[m.measure].Weights().Filtered(m.p, f)
+	}
 	m.of.made++
 	m.of.matchedFor = nil
 }
@@ -154,8 +159,8 @@ func (m *Model) build() {
 		m.buildSandwich(w)
 	case tableScreen:
 		m.funcs = profile.Functions(m.p, w)
-		m.row = 0
 		m.sortRows()
+		m.row = 0 // the first, in the order asked for
 	}
 	m.texts = nil
 	m.request++
@@ -306,6 +311,12 @@ func (m *Model) mergedSubject() string {
 		what = "callers and callees"
 	}
 	s := fmt.Sprintf("%s  %s  %s  %s sampled", what, m.of.threads, m.of.span, view.Clock(m.of.w.Total))
+	if !m.p.Timed() {
+		// What the file weighs its samples by, in the file's words, and
+		// how much of it there is.
+		measure := m.p.Measures[m.measure]
+		s = fmt.Sprintf("%s  %s (%s)  %s", what, measure.Name, measure.Unit, m.amount(m.of.w.Total))
+	}
 	if m.hideWaiting {
 		s += " without " + profile.WaitingName
 	}
@@ -337,9 +348,13 @@ func (m *Model) describeMerged(i int) (string, profile.GroupID) {
 	}
 	total := b.End - b.Start
 	if self := m.boxSelf[i]; self != noSelf {
-		parts = append(parts, "self "+view.Clock(self))
+		parts = append(parts, "self "+m.amount(self))
 	}
-	parts = append(parts, "total "+view.Clock(total), m.share(total)+" of the selection")
+	of := " of the selection"
+	if !m.p.Timed() {
+		of = " of the file"
+	}
+	parts = append(parts, "total "+m.amount(total), m.share(total)+of)
 	return strings.Join(parts, "  "), m.grouping.Of[b.Func]
 }
 
@@ -377,7 +392,7 @@ func (m *Model) tableLines(width, height int) []string {
 		}
 		group := m.grouping.Of[r.Func]
 		swatch := m.legendSwatch(group)
-		numbers := fmt.Sprintf("%s%*s %*s %*s %*s  ", mark, tableTime, view.Clock(r.Self), tableShare, m.share(r.Self), tableTime, view.Clock(r.Total), tableShare, m.share(r.Total))
+		numbers := fmt.Sprintf("%s%*s %*s %*s %*s  ", mark, tableTime, m.amount(r.Self), tableShare, m.share(r.Self), tableTime, m.amount(r.Total), tableShare, m.share(r.Total))
 		rest := fmt.Sprintf("%-*s %s", tableGroup-2, clip(m.grouping.Names[group], tableGroup-2), m.p.Funcs[r.Func].Name)
 		lines = append(lines, ansi.Truncate(style.Render(numbers)+swatch+" "+style.Render(clip(rest, width-lipgloss.Width(numbers)-2)), width, ""))
 	}

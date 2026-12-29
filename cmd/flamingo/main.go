@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 // Command flamingo shows a recorded profile in a terminal: every thread over
-// time, and one thread's flame chart.
+// time, one thread's flame chart, and the time of any stretch added up.
 //
-//	flamingo [--module path] profile.json
+//	flamingo [--module path] profile
+//	perf script | inferno-collapse-perf | flamingo -
 //
-// The profile is Firefox Profiler JSON, gzipped or not, as Chronon writes
-// with --format gecko. With --module, everything outside that Go module is
-// dimmed, until m is pressed.
+// The profile is Firefox Profiler JSON, as Chronon writes with --format
+// gecko; pprof, as Go writes; or folded stacks, a stack and a count to a
+// line. Any of them may be gzipped, and which it is is told from its bytes.
+// The last two say nothing of when, so of them there is only the adding
+// up. A profile named - is read from standard input. With --module,
+// everything outside that Go module is dimmed, until m is pressed.
 //
 // Built for a browser (GOOS=js GOARCH=wasm) it is the same program in the
 // page's terminal, and the profile is one the page hands it (open_js.go).
@@ -22,7 +26,7 @@ import (
 
 	booba "nimbleterminal.dev/booba"
 
-	"nimbleterminal.dev/flamingo/internal/ffprofile"
+	"nimbleterminal.dev/flamingo/internal/formats"
 	"nimbleterminal.dev/flamingo/internal/ui"
 )
 
@@ -32,7 +36,8 @@ const version = "flamingo 0.0.0 (exploration)"
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: flamingo [--module path] <profile.json | profile.json.gz>")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: flamingo [--module path] <profile | ->")
+		fmt.Fprintln(flag.CommandLine.Output(), "  a profile is Firefox Profiler JSON, pprof or folded stacks, gzipped or not; - is standard input")
 		flag.PrintDefaults()
 	}
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -61,7 +66,7 @@ func run(path, module string) error {
 	if err != nil {
 		return err
 	}
-	p, err := ffprofile.Read(f)
+	p, err := formats.Read(f)
 	f.Close()
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
