@@ -73,3 +73,27 @@ no times has no range and no threads to choose: `--from`, `--to` and
 
 `flamingo folded` takes the same options and prints the same selection as
 folded stacks, a stack and its weight to a line, in the unit above.
+
+## `flamingo diff --json`: schema `flamingo.diff/1`
+
+`flamingo diff before after` compares two profiles, with the same options
+applied to both. It compares shares and not weights: two captures are rarely
+the same length, so more time in a function may only be more time recorded.
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `schema` | string | `"flamingo.diff/1"` |
+| `before`, `after` | object | Each side: `file`, `timed`, `measure`, `unit`, `selection` and `total`, as in `flamingo.top/1`. The two may be in different units: their shares are still compared |
+| `compared` | string | What the changes are changes of, in a sentence |
+| `guesses` | array of strings | As in `flamingo.top/1` |
+| `functions` | array | The functions of either selection, below, in the order of `--sort`: `change` by default, the largest change of own share first, whichever way it went |
+| `functions_in_either` | number | How many there are before any limit |
+
+A row of `functions`:
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name`, `file`, `group`, `waiting_by_name` | | As in `flamingo.top/1`. A function of one profile is the function of the other that has its name and its file |
+| `only` | string | `"before"` or `"after"`, for a function that only that profile has in its selection. Absent otherwise |
+| `before`, `after` | object | `self`, `total`, `self_share`, `total_share` on that side. All zero on the side that does not have the function |
+| `self_change`, `total_change` | number | The share after less the share before: `0.02` is two points more of the selection |

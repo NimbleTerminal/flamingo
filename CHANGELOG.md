@@ -77,3 +77,6 @@
   in `docs/top-json.md`.
 - `e` writes what the screen adds up as folded stacks: to a new file beside
   where the program was started, or in a browser as a download.
+- `flamingo diff before after` prints what changed between two profiles,
+  function by function, by share of each profile's total and not by weight.
+  `--json` prints the schema `flamingo.diff/1`.

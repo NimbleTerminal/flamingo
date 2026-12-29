@@ -444,6 +444,25 @@ nothing to dim, it keeps only the stacks that match.
 The JSON carries what its numbers are of and in, and which of them rest on a
 guess: [its schema](docs/top-json.md).
 
+`flamingo diff before after` prints what changed between two profiles, with
+the same options applied to both:
+
+```
+before  before.json: 198.94 ms sampled, from 0 ns to 296.79 ms of 593.57 ms, on 3 of 3 threads, without waiting (by name)
+after   after.json: 485.78 ms sampled, ...
+compared by share of each side's total, not by weight: a change is in points of share, after less before
+    self   before → after     total   before → after  group      function
+    -8.9     11.1% → 2.2%      -8.9     11.1% → 2.2%  ...        internal/runtime/syscall/linux.Syscall6
+```
+
+It compares shares, because two captures are rarely the same length: a
+function with twice the time in a capture twice as long has not changed. Each
+side's total is printed, so a share can be turned back into time. A function
+is matched by its name and its file, and one that only one profile has is
+marked `(only before)` or `(only after)`, with nothing on the other side.
+The largest changes of own share come first, whichever way they went;
+`--sort total-change`, `self`, `total` or `name` orders it otherwise.
+
 Folded stacks are the stack's functions from the root with semicolons
 between them, a space, and the weight: for a timed profile, nanoseconds of
 time covered. They are what `flamegraph.pl`, inferno and speedscope read,

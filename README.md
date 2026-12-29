@@ -98,6 +98,7 @@ perf script | inferno-collapse-perf | flamingo -     # folded stacks, from stand
 flamingo top --from 1.2s --to 1.4s --no-waiting profile.json   # the functions of a stretch, printed
 flamingo top --json profile.json                     # the same for a program to read
 flamingo folded profile.json > out.folded            # folded stacks, for other tools
+flamingo diff before.json after.json                 # what changed, by share of each profile
 task run                    # the sample in this repository
 task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 ```
@@ -205,7 +206,8 @@ capture.
   unit is one of time. pprof's labels are not read, so its samples are not
   told apart by thread, and a difference of two profiles, with values below
   zero, is refused.
-- **No difference of two profiles.**
+- **The difference of two profiles is printed only.** `flamingo diff`
+  compares them function by function; the viewer does not show two yet.
 - **`--module` is the terminal's.** The browser page has no way to name a
   module yet.
 - **Python's states** (the GIL, garbage collection, exceptions) and the
