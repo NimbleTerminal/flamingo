@@ -5,6 +5,7 @@ package ui
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"strings"
 	"sync"
@@ -80,6 +81,15 @@ var fuzzProfiles = sync.OnceValue(func() []*profile.Profile {
 	if p, err = folded.Read(strings.NewReader("main;work;compute 42\nmain;work 8\nmain;wait;runtime.futex 100\n 5\n")); err != nil {
 		panic(err)
 	}
+	out = append(out, p)
+	// And one that measured which threads were on a CPU.
+	measured := mustRead("small.json")
+	for i := 0; i+1 < len(measuredSmall); i += 2 {
+		measured = strings.Replace(measured, measuredSmall[i], measuredSmall[i+1], 1)
+	}
+	if p, err = ffprofile.Read(strings.NewReader(measured)); err != nil || !p.CPUMeasured {
+		panic(fmt.Sprint("the measured profile: ", err))
+	}
 	return append(out, p)
 })
 
@@ -97,11 +107,11 @@ func FuzzModel(f *testing.F) {
 	f.Add(uint8(1), uint8(30), uint8(6), []byte{1, 5, 2, 9, 0, 0, 0, 10, 0, 4, 0, 0, 5, 0, 0, 0, 12, 0, 1, 200, 80, 9, 0, 0, 6, 3, 0, 1, 7, 2, 1, 0, 0})
 	f.Add(uint8(0), uint8(60), uint8(13), []byte{0, 11, 0, 7, 0, 0, 7, 1, 0, 0, 16, 0, 0, 12, 0, 2, 10, 4, 3, 10, 4, 3, 10, 4, 8, 10, 4, 9, 0, 0})
 	f.Fuzz(func(t *testing.T, which, width, height uint8, ops []byte) {
-		// Four profiles, and of every fifth run two of them compared.
-		p := fuzzProfiles()[int(which)%4]
+		// Five profiles, and of every sixth run two of them compared.
+		p := fuzzProfiles()[int(which)%5]
 		m, err := New(p, "fuzz.json")
-		if int(which)%5 == 4 {
-			m, err = NewCompared(p, fuzzProfiles()[(int(which)/5)%4], "before.json", "after.json")
+		if int(which)%6 == 5 {
+			m, err = NewCompared(p, fuzzProfiles()[(int(which)/6)%5], "before.json", "after.json")
 			if m != nil {
 				p = m.p
 			}

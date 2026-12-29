@@ -3,13 +3,19 @@
 
 package profile
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // Run is the time one entry covers: [Start, End), which is never empty.
 type Run struct {
 	Start, End uint64
 	Stack      StackID
 	Count      int32
+	// Off is whether the profile measured the thread to be off a CPU for
+	// the run. It is set only by Profile.Runs, of a profile that measured.
+	Off bool
 }
 
 // holeFactor is how many times the expected distance two neighbouring
@@ -59,4 +65,53 @@ func Cover(entries []Entry, interval uint64) []Run {
 		}
 	}
 	return runs
+}
+
+// Runs returns the time each entry of a thread covers, as Cover does, and
+// for a profile that measured which threads were on a CPU, cut where the
+// thread left one or came back: each piece is all on a CPU or all off it
+// (Run.Off).
+func (p *Profile) Runs(thread int) []Run {
+	th := p.Threads[thread]
+	runs := Cover(th.Entries, p.Interval)
+	if !p.CPUMeasured || len(th.OffCPU) == 0 {
+		return runs
+	}
+	out := make([]Run, 0, len(runs)+2*len(th.OffCPU))
+	off := th.OffCPU
+	for _, r := range runs {
+		for r.Start < r.End {
+			// The stretches that ended before the run are done with.
+			for len(off) > 0 && off[0].End <= r.Start {
+				off = off[1:]
+			}
+			piece := r
+			switch {
+			case len(off) == 0 || off[0].Start >= r.End:
+			case off[0].Start > r.Start:
+				piece.End = off[0].Start
+			default:
+				piece.End, piece.Off = min(r.End, off[0].End), true
+			}
+			out = append(out, piece)
+			r.Start = piece.End
+		}
+	}
+	return out
+}
+
+// In reports whether x is in one of the stretches, which are in time order
+// and do not overlap.
+func In(stretches []Stretch, x uint64) bool {
+	i := sort.Search(len(stretches), func(i int) bool { return stretches[i].End > x })
+	return i < len(stretches) && stretches[i].Start <= x
+}
+
+// Overlap returns how much of [start, end) is in the stretches.
+func Overlap(stretches []Stretch, start, end uint64) uint64 {
+	total := uint64(0)
+	for i := sort.Search(len(stretches), func(i int) bool { return stretches[i].End > start }); i < len(stretches) && stretches[i].Start < end; i++ {
+		total += min(stretches[i].End, end) - max(stretches[i].Start, start)
+	}
+	return total
 }

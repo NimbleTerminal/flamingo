@@ -329,3 +329,87 @@ func TestReadTakesControlCharactersOutOfNames(t *testing.T) {
 		t.Errorf("clean changed ordinary text to %q", got)
 	}
 }
+
+const mainThread = `"name": "main", "isMainThread": true,`
+
+func withMarkers(t *testing.T, markers string) (*profile.Profile, error) {
+	t.Helper()
+	raw, err := os.ReadFile("../../testdata/small.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, mainThread) {
+		t.Fatal("small.json has no main thread to give markers")
+	}
+	return Read(strings.NewReader(strings.Replace(text, mainThread, mainThread+` "markers": `+markers+`,`, 1)))
+}
+
+// What Chronon records of a thread at each sample, it writes as markers: the
+// stretches in which the thread was on a CPU or off one, held the GIL or
+// waited for it, and in which the collector ran. They are kept, and a file
+// that has a thread on a CPU has measured it.
+func TestReadKeepsWhatTheProfileMeasuredOfAThread(t *testing.T) {
+	p, err := withMarkers(t, `{"length": 8, "name": [0,0,0,0,0,0,0,0], "phase": [1,1,1,1,1,1,1,1], "category": [0,0,0,0,0,0,0,0],
+		"startTime": [3, 0, 2, 4, 0, 1, 2.5, 4.5], "endTime": [5, 2, 3, 5, 5, 1.5, 3, 5],
+		"data": [{"type": "OnCPU"}, {"type": "OnCPU"}, {"type": "OffCPU"}, {"type": "OffCPU"}, {"type": "HasGIL"}, {"type": "GCCollecting"}, {"type": "WaitingForGIL"}, {"type": "SomethingNew", "x": [1]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ms = 1_000_000
+	th := p.Threads[0]
+	if !p.CPUMeasured {
+		t.Error("a file with a thread on a CPU has not measured it")
+	}
+	for _, tc := range []struct {
+		name      string
+		got, want []profile.Stretch
+	}{
+		{"off CPU", th.OffCPU, []profile.Stretch{{Start: 2 * ms, End: 3 * ms}, {Start: 4 * ms, End: 5 * ms}}},
+		{"has GIL", th.HasGIL, []profile.Stretch{{Start: 0, End: 5 * ms}}},
+		{"collecting", th.Collecting, []profile.Stretch{{Start: ms, End: ms + ms/2}}},
+		{"waiting for GIL", th.WaitingForGIL, []profile.Stretch{{Start: 2*ms + ms/2, End: 3 * ms}}},
+	} {
+		if !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+	if other := p.Threads[1]; len(other.OffCPU) != 0 || len(other.HasGIL) != 0 {
+		t.Errorf("a thread with no markers has the stretches %v", other.OffCPU)
+	}
+	// Stretches of one kind that touch or overlap are one, in time order.
+	p, err = withMarkers(t, `{"length": 4, "name": [0,0,0,0], "startTime": [3, 0, 1, 4], "endTime": [5, 2, 3, 4.5], "data": [{"type": "OffCPU"}, {"type": "OffCPU"}, {"type": "OffCPU"}, {"type": "OffCPU"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Threads[0].OffCPU; !reflect.DeepEqual(got, []profile.Stretch{{Start: 0, End: 5 * ms}}) {
+		t.Errorf("four stretches that overlap are %v, want one", got)
+	}
+	// A file where no thread was ever on a CPU did not measure it: an
+	// older Chronon wrote every thread as off one throughout.
+	if p.CPUMeasured {
+		t.Error("a file with every thread off a CPU throughout is taken to have measured it")
+	}
+	// A thread with no markers table, or an empty one, has none.
+	for _, markers := range []string{`{"length": 0}`, `{}`, `null`} {
+		if p, err = withMarkers(t, markers); err != nil || p.CPUMeasured || len(p.Threads[0].OffCPU) != 0 {
+			t.Errorf("markers %s: %v, measured %v", markers, err, p != nil && p.CPUMeasured)
+		}
+	}
+}
+
+func TestReadRefusesMarkersItCannotPlace(t *testing.T) {
+	for _, tc := range []struct{ markers, want string }{
+		{`{"length": 2, "startTime": [0], "endTime": [1, 2], "data": [{"type": "OnCPU"}, {"type": "OnCPU"}]}`, "2 markers, with 1 start times, 2 end times and 2 of data"},
+		{`{"length": 1, "startTime": [3], "endTime": [1], "data": [{"type": "OffCPU"}]}`, "marker 0, OffCPU, ends at 1 ms, before it starts at 3 ms"},
+		{`{"length": 1, "startTime": [-1], "endTime": [1], "data": [{"type": "OnCPU"}]}`, "marker 0, OnCPU, starts at -1 ms"},
+		{`{"length": 1, "startTime": [0], "endTime": [1e300], "data": [{"type": "OnCPU"}]}`, "marker 0, OnCPU, ends at 1e+300 ms"},
+		{`{"length": 1, "startTime": [0], "endTime": [null], "data": [{"type": "OffCPU"}]}`, "marker 0, OffCPU, has no end"},
+		{`{"length": -1}`, "-1 markers"},
+	} {
+		_, err := withMarkers(t, tc.markers)
+		if !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("markers %s: %v\nwant a refusal with %q", tc.markers, err, tc.want)
+		}
+	}
+}

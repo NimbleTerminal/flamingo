@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 
-	"nimbleterminal.dev/flamingo/internal/profile"
 	"nimbleterminal.dev/flamingo/internal/report"
 	"nimbleterminal.dev/flamingo/internal/view"
 )
@@ -53,7 +52,7 @@ func (m *Model) export() {
 	}
 	m.note = fmt.Sprintf("wrote %s to %s", what, where)
 	if m.hideWaiting {
-		m.note += ", without " + profile.WaitingName
+		m.note += ", without " + m.grouping.WaitingLabel()
 	}
 }
 

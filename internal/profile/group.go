@@ -9,6 +9,15 @@ import (
 	"strings"
 )
 
+// Truncated is the frame Chronon writes where a stack was too deep to
+// capture whole: it stands for the frames that are missing, and is no
+// function. TruncatedGroup is the group it has, of its own, so that it is
+// not taken for code of some file.
+const (
+	Truncated      = "<stack truncated>"
+	TruncatedGroup = "(stack cut short)"
+)
+
 // GroupID indexes Grouping.Names.
 type GroupID int
 
@@ -20,6 +29,9 @@ type GroupID int
 // package is what comes before the first dot after the last slash:
 // go/printer.(*printer).expr is of go/printer.
 func GroupName(f Func) string {
+	if f.Name == Truncated {
+		return TruncatedGroup
+	}
 	name := f.Name
 	if i := strings.IndexAny(name, "(["); i >= 0 {
 		name = name[:i]
@@ -55,16 +67,38 @@ var waiting = map[string]bool{
 // parked thread sits in.
 func IsWaiting(name string) bool { return waiting[name] }
 
-// WaitingName is what the waiting group is called wherever it is shown.
+// WaitingName is what the waiting group is called wherever it is shown, of a
+// profile whose waiting is a guess from the names of functions.
 const WaitingName = "waiting (by name)"
+
+// OffCPUName is what the waiting group is called of a profile that measured
+// which threads were on a CPU: it is the time they were not.
+const OffCPUName = "off CPU"
 
 // Grouping is the groups of a profile's functions: waiting, other, and the
 // groups that have a colour of their own.
 type Grouping struct {
-	Names   []string  // Names[Waiting] is WaitingName, Names[Other] is "other"
+	Names   []string  // Names[Waiting] is WaitingName or OffCPUName, Names[Other] is "other"
 	Of      []GroupID // for each FuncID
 	Waiting GroupID   // 0
 	Other   GroupID   // 1
+	// Measured is whether waiting is what the profile measured: the time
+	// a thread was off a CPU (Run.Off), whatever function it was in. Then
+	// no function is in the waiting group. Otherwise waiting is a guess:
+	// the functions on a short list of names.
+	Measured bool
+}
+
+// WaitingLabel is what the waiting group is called: by what it is.
+func (g *Grouping) WaitingLabel() string { return g.Names[g.Waiting] }
+
+// OfRun returns the group a run is coloured by: waiting, where the profile
+// measured the thread to be off a CPU, and otherwise its stack's.
+func (g *Grouping) OfRun(p *Profile, r Run) GroupID {
+	if g.Measured && r.Off {
+		return g.Waiting
+	}
+	return g.OfStack(p, r.Stack)
 }
 
 // NewGrouping gives the maxColoured groups with the most leaf time their own
@@ -73,24 +107,29 @@ func NewGrouping(p *Profile, runs [][]Run, maxColoured int) *Grouping {
 	leaf := make([]uint64, len(p.Stacks))
 	for _, thread := range runs {
 		for _, r := range thread {
-			if r.Stack != NoStack {
+			if r.Stack != NoStack && !(p.CPUMeasured && r.Off) {
 				leaf[r.Stack] += r.End - r.Start
 			}
 		}
 	}
-	return groupingOf(p, leaf, maxColoured)
+	return groupingOf(p, leaf, maxColoured, p.CPUMeasured)
 }
 
 // NewGroupingOf is NewGrouping for weights that came from no runs, an
 // untimed profile's: the groups with the most weight at the end of a stack
 // have their own id.
 func NewGroupingOf(p *Profile, w *Weights, maxColoured int) *Grouping {
-	return groupingOf(p, w.Self, maxColoured)
+	return groupingOf(p, w.Self, maxColoured, false)
 }
 
-// groupingOf makes a grouping from each stack's own weight.
-func groupingOf(p *Profile, leaf []uint64, maxColoured int) *Grouping {
-	g := &Grouping{Names: []string{WaitingName, "other"}, Of: make([]GroupID, len(p.Funcs)), Waiting: 0, Other: 1}
+// groupingOf makes a grouping from each stack's own weight. Where waiting
+// was measured no function is waiting by its name.
+func groupingOf(p *Profile, leaf []uint64, maxColoured int, measured bool) *Grouping {
+	g := &Grouping{Names: []string{WaitingName, "other"}, Of: make([]GroupID, len(p.Funcs)), Waiting: 0, Other: 1, Measured: measured}
+	waiting := waiting
+	if measured {
+		g.Names[g.Waiting], waiting = OffCPUName, nil
+	}
 	names := make([]string, len(p.Funcs))
 	for f, fn := range p.Funcs {
 		names[f] = GroupName(fn)

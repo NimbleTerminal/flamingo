@@ -78,7 +78,8 @@ Version 0.1.0 is not released, and everything may change.
 - **Where it has been run.** Under a terminal recorder, and in a headless
   Chrome with WebGPU. It has not yet been tried by hand in a terminal
   window, nor in Safari or Edge.
-- **Waiting is a guess.** See [Known limitations](#known-limitations).
+- **Waiting is a guess** unless the profile measured it. See
+  [Known limitations](#known-limitations).
 
 ## Quickstart
 
@@ -193,12 +194,14 @@ capture.
 
 ## Known limitations
 
-- **`waiting (by name)` is a guess.** A thread is taken to be waiting, not
-  working, when the function at the end of its stack is one of a short list
-  of names that a parked thread sits in (`runtime.futex`,
-  `runtime.epollwait`, `futex` and the like; the list is in
-  `internal/profile/group.go`). The profile's own record of what a thread
-  was doing is not read.
+- **`waiting (by name)` is a guess**, where the profile did not measure it.
+  A thread is taken to be waiting, not working, when the function at the
+  end of its stack is one of a short list of names that a parked thread sits
+  in (`runtime.futex`, `runtime.epollwait`, `futex` and the like; the list
+  is in `internal/profile/group.go`). A profile from Chronon 0.18 or later
+  records which threads were on a CPU: then the group is `off CPU`, what was
+  measured, and there is no guess. pprof and folded stacks record no such
+  thing, and neither do two profiles compared.
 - **Groups are by name too.** A name with a dot before any parenthesis is
   taken for a Go function, so a C symbol such as `do_work.cold` gets a group
   of its own.
@@ -215,8 +218,11 @@ capture.
   1 and 5 points of share.
 - **`--module` is the terminal's.** The browser page has no way to name a
   module yet.
-- **Python's states** (the GIL, garbage collection, exceptions) and the
-  profile's markers are not read.
+- **Python's states are words, not pictures.** Whether a thread held the
+  GIL or waited for it, and when the collector ran, are read from Chronon's
+  markers and said on the line under the title; nothing is drawn of them.
+  Exceptions, and a frame's own category, are not read, so a Python
+  function with a dot in its name is still grouped as if it were Go's.
 - **The whole file is in memory.** A capture of 2 seconds and 61 threads is
   3 MB and opens in a few hundredths of a second; ten times that is fine.
 

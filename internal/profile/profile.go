@@ -48,7 +48,17 @@ type Thread struct {
 	PID, TID      int64
 	Name, Process string
 	Entries       []Entry
+
+	// What the profile's own record says of the thread, where it has one:
+	// the stretches of time in which it was off a CPU, held Python's GIL
+	// or waited for it, and in which Python's collector ran. Each is in
+	// time order, and its stretches do not overlap. They are what the
+	// profiler measured at each sample, not a guess.
+	OffCPU, HasGIL, WaitingForGIL, Collecting []Stretch
 }
+
+// Stretch is a stretch of time: [Start, End).
+type Stretch struct{ Start, End uint64 }
 
 // Profile is a recorded profile. It is timed, with threads of samples that
 // each say when they were taken, or it is untimed, with measures: a file
@@ -61,6 +71,10 @@ type Profile struct {
 	// before its children.
 	Stacks  []StackNode
 	Threads []Thread
+	// CPUMeasured is whether the file records which threads were on a CPU
+	// and when (Thread.OffCPU). Then waiting is the time it measured a
+	// thread to be off one, and not a guess from the names of functions.
+	CPUMeasured bool
 
 	// Measures is set for a profile whose samples have no times: what the
 	// file weighs its samples by, which for pprof is its sample types. It

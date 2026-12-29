@@ -29,7 +29,8 @@ type Function struct {
 	// package, or for other code its file.
 	Group string `json:"group"`
 	// Waiting is whether the function is one that a parked thread sits
-	// in, which is a guess from its name.
+	// in, which is a guess from its name. It is never set of a profile
+	// that measured which threads were on a CPU.
 	Waiting bool `json:"waiting_by_name,omitempty"`
 	// Self is the weight with the function last on the stack, and Total
 	// with it anywhere on the stack, each stretch once.
@@ -40,7 +41,9 @@ type Function struct {
 	TotalShare float64 `json:"total_share"`
 }
 
-// Waiting says how much of the selection is waiting, and that it is a guess.
+// Waiting says how much of the selection is waiting, how that was told, and
+// whether it is a guess: it is not, of a profile that measured which
+// threads were on a CPU.
 type Waiting struct {
 	Total uint64 `json:"total"`
 	By    string `json:"by"`
@@ -72,6 +75,20 @@ type Top struct {
 	FunctionsInSelection int        `json:"functions_in_selection"`
 }
 
+// The things a table may rest on that its file does not say.
+const (
+	guessWaiting = "waiting: a function is taken to be one a parked thread sits in when its name is on a short list; the file does not record which threads were on a CPU"
+	guessTime    = "time: a sample is taken to last until the next on its thread, and for one sampling interval where the next is too far off to trust"
+)
+
+// waitingLabel is what waiting is called: by how it was told.
+func (t *Top) waitingLabel() string {
+	if t.Waiting.Guess {
+		return profile.WaitingName
+	}
+	return profile.OffCPUName
+}
+
 // The orders of the table.
 const (
 	BySelf  = "self"
@@ -88,11 +105,14 @@ func NewTop(a *Added, file, order string, limit int) (*Top, error) {
 	t := &Top{
 		Schema: TopSchema, File: file, Timed: a.P.Timed(), Measure: a.Measure, Unit: a.Unit, Selection: a.Selection,
 		Total: a.W.Total, NoStack: a.W.NoStack,
-		Waiting: Waiting{Total: a.WaitingTotal, By: "function name", Guess: true},
-		Guesses: []string{"waiting: a function is taken to be one a parked thread sits in when its name is on a short list; the file's own record of what a thread was doing is not read"},
+		Waiting: Waiting{Total: a.WaitingTotal, By: a.waitingBy(), Guess: !a.Grouping.Measured},
+		Guesses: []string{},
+	}
+	if !a.Grouping.Measured {
+		t.Guesses = append(t.Guesses, guessWaiting)
 	}
 	if t.Timed {
-		t.Guesses = append(t.Guesses, "time: a sample is taken to last until the next on its thread, and for one sampling interval where the next is too far off to trust")
+		t.Guesses = append(t.Guesses, guessTime)
 	}
 	share := func(v uint64) float64 {
 		if a.W.Total == 0 {
@@ -124,7 +144,7 @@ func NewTop(a *Added, file, order string, limit int) (*Top, error) {
 	for i, r := range rows {
 		f := a.P.Funcs[r.Func]
 		t.Functions[i] = Function{
-			Name: f.Name, File: f.File, Line: f.Line, Group: profile.GroupName(f), Waiting: profile.IsWaiting(f.Name),
+			Name: f.Name, File: f.File, Line: f.Line, Group: profile.GroupName(f), Waiting: !a.Grouping.Measured && profile.IsWaiting(f.Name),
 			Self: r.Self, Total: r.Total, SelfShare: share(r.Self), TotalShare: share(r.Total),
 		}
 	}
@@ -155,9 +175,9 @@ func (t *Top) WriteText(w io.Writer) error {
 		fmt.Fprintf(&b, ", with %q on the stack", t.Selection.Search)
 	}
 	if t.Selection.Waiting == "left out" {
-		fmt.Fprintf(&b, ", without %s", profile.WaitingName)
+		fmt.Fprintf(&b, ", without %s", t.waitingLabel())
 	} else {
-		fmt.Fprintf(&b, "; %s of it is %s", amount(t.Waiting.Total), profile.WaitingName)
+		fmt.Fprintf(&b, "; %s of it is %s", amount(t.Waiting.Total), t.waitingLabel())
 	}
 	fmt.Fprintf(&b, "\n%12s %6s %12s %6s  %-24s %s\n", "self", "", "total", "", "group", "function")
 	percent := func(share float64) string { return fmt.Sprintf("%.1f%%", share*100) }

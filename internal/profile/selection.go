@@ -32,9 +32,10 @@ func (s Selection) Has(thread int) bool {
 // Filter says which of a selection's time counts. The zero Filter is all of
 // it.
 type Filter struct {
-	// HideWaiting, when not nil, leaves out the time whose stack ends in a
-	// function of this grouping's waiting group. Which functions those are
-	// is a guess from their names (WaitingName).
+	// HideWaiting, when not nil, leaves out this grouping's waiting: the
+	// time a profile measured its threads to be off a CPU, or of one that
+	// did not, the time whose stack ends in a function on a list of names,
+	// which is a guess (WaitingName).
 	HideWaiting *Grouping
 	// Focus, when not nil, keeps only the time that has a function
 	// matching this search somewhere on its stack. Time with no stack has
@@ -80,7 +81,7 @@ func Weigh(p *Profile, runs [][]Run, s Selection, f Filter) *Weights {
 			if r.Start >= s.End {
 				break
 			}
-			if f.HideWaiting != nil && f.HideWaiting.OfStack(p, r.Stack) == f.HideWaiting.Waiting {
+			if f.HideWaiting != nil && f.HideWaiting.OfRun(p, r) == f.HideWaiting.Waiting {
 				continue
 			}
 			if f.Focus != nil && !f.Focus.Stack(r.Stack) {

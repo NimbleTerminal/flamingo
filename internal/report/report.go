@@ -81,8 +81,21 @@ type Added struct {
 	// time its samples cover, in nanoseconds, and otherwise the file's.
 	Measure, Unit string
 	Selection     Selection
-	// WaitingTotal is how much of the weights ends in a waiting function.
+	// WaitingTotal is how much of the weights is waiting: the time the
+	// profile measured its threads to be off a CPU, or of one that did
+	// not, what ends in a function a parked thread sits in, by its name.
 	WaitingTotal uint64
+}
+
+// WaitingLabel is what waiting is called: by what it is.
+func (a *Added) WaitingLabel() string { return a.Grouping.WaitingLabel() }
+
+// waitingBy says how waiting was told, for the JSON.
+func (a *Added) waitingBy() string {
+	if a.Grouping.Measured {
+		return "the profiler's record of which threads were on a CPU"
+	}
+	return "function name"
 }
 
 // Add adds up what the options select of a profile.
@@ -116,7 +129,7 @@ func Add(p *profile.Profile, o Options) (*Added, error) {
 		m := p.Measures[at]
 		all := m.Weights()
 		a.Measure, a.Unit, a.Grouping = m.Name, m.Unit, profile.NewGroupingOf(p, all, 0)
-		a.finish(all, func(f profile.Filter) *profile.Weights { return all.Filtered(p, f) }, match, o.NoWaiting)
+		a.finish(func(f profile.Filter) *profile.Weights { return all.Filtered(p, f) }, match, o.NoWaiting)
 		return a, nil
 	}
 	if o.Type != "" {
@@ -125,8 +138,8 @@ func Add(p *profile.Profile, o Options) (*Added, error) {
 
 	runs := make([][]profile.Run, len(p.Threads))
 	x0, x1, sampled := ^uint64(0), uint64(0), 0
-	for i, th := range p.Threads {
-		runs[i] = profile.Cover(th.Entries, p.Interval)
+	for i := range p.Threads {
+		runs[i] = p.Runs(i)
 		if n := len(runs[i]); n > 0 {
 			x0, x1 = min(x0, runs[i][0].Start), max(x1, runs[i][n-1].End)
 			sampled++
@@ -171,24 +184,17 @@ func Add(p *profile.Profile, o Options) (*Added, error) {
 		}
 	}
 	a.Measure, a.Unit, a.Grouping = "time covered by samples", "nanoseconds", profile.NewGrouping(p, runs, 0)
-	weigh := func(f profile.Filter) *profile.Weights { return profile.Weigh(p, runs, sel, f) }
-	a.finish(weigh(profile.Filter{}), weigh, match, o.NoWaiting)
+	a.finish(func(f profile.Filter) *profile.Weights { return profile.Weigh(p, runs, sel, f) }, match, o.NoWaiting)
 	return a, nil
 }
 
 // finish weighs the selection as the options filter it, and what of that is
 // waiting.
-func (a *Added) finish(all *profile.Weights, weigh func(profile.Filter) *profile.Weights, match *profile.Match, noWaiting bool) {
-	f := profile.Filter{Focus: match}
-	if noWaiting {
-		f.HideWaiting = a.Grouping
-	}
-	a.W = all
-	if f.Focus != nil || f.HideWaiting != nil {
-		a.W = weigh(f)
-	}
-	if !noWaiting {
-		a.WaitingTotal = a.W.Total - a.W.Filtered(a.P, profile.Filter{HideWaiting: a.Grouping}).Total
+func (a *Added) finish(weigh func(profile.Filter) *profile.Weights, match *profile.Match, noWaiting bool) {
+	without := weigh(profile.Filter{Focus: match, HideWaiting: a.Grouping})
+	if a.W = without; !noWaiting {
+		a.W = weigh(profile.Filter{Focus: match})
+		a.WaitingTotal = a.W.Total - without.Total
 	}
 }
 

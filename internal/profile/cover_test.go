@@ -18,7 +18,7 @@ func TestCoverJoinsAMergedRunAndLeavesAHole(t *testing.T) {
 	// one merged run of 3+2 samples: 4 intervals apart is expected, and 5
 	// is no hole. Entries 1 and 2 are expected 2 apart and are 33: a hole,
 	// so entry 1 covers one interval.
-	want := []Run{{2 * ms, 7 * ms, 5, 3}, {7 * ms, 8 * ms, 5, 2}, {40 * ms, 41 * ms, 5, 1}}
+	want := []Run{{2 * ms, 7 * ms, 5, 3, false}, {7 * ms, 8 * ms, 5, 2, false}, {40 * ms, 41 * ms, 5, 1, false}}
 	if got := Cover(e, ms); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Cover = %v\nwant    %v", got, want)
 	}
@@ -27,7 +27,7 @@ func TestCoverJoinsAMergedRunAndLeavesAHole(t *testing.T) {
 func TestCoverOfDifferentStacks(t *testing.T) {
 	e := []Entry{{At: 0, Count: 1, Stack: 1}, {At: 1 * ms, Count: 1, Stack: 2}, {At: 2 * ms, Count: 1, Stack: 1}, {At: 9 * ms, Count: 1, Stack: 1}}
 	// 2 ms to 9 ms is 7 intervals against an expected 1: a hole.
-	want := []Run{{0, 1 * ms, 1, 1}, {1 * ms, 2 * ms, 2, 1}, {2 * ms, 3 * ms, 1, 1}, {9 * ms, 10 * ms, 1, 1}}
+	want := []Run{{0, 1 * ms, 1, 1, false}, {1 * ms, 2 * ms, 2, 1, false}, {2 * ms, 3 * ms, 1, 1, false}, {9 * ms, 10 * ms, 1, 1, false}}
 	if got := Cover(e, ms); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Cover = %v\nwant    %v", got, want)
 	}
@@ -58,7 +58,7 @@ func TestCoverTrustsADistanceOnlyAsFarAsTheCountsAllow(t *testing.T) {
 }
 
 func TestCoverOfOneEntryAndOfNone(t *testing.T) {
-	if got, want := Cover([]Entry{{At: 5 * ms, Count: 1, Stack: 0}}, ms), []Run{{5 * ms, 6 * ms, 0, 1}}; !reflect.DeepEqual(got, want) {
+	if got, want := Cover([]Entry{{At: 5 * ms, Count: 1, Stack: 0}}, ms), []Run{{5 * ms, 6 * ms, 0, 1, false}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Cover of one entry = %v, want %v", got, want)
 	}
 	if got := Cover(nil, ms); len(got) != 0 {
@@ -69,7 +69,7 @@ func TestCoverOfOneEntryAndOfNone(t *testing.T) {
 // A sample with no stack covers time like any other.
 func TestCoverKeepsAnEntryWithNoStack(t *testing.T) {
 	got := Cover([]Entry{{At: 0, Count: 1, Stack: NoStack}, {At: ms, Count: 1, Stack: 2}}, ms)
-	if want := []Run{{0, ms, NoStack, 1}, {ms, 2 * ms, 2, 1}}; !reflect.DeepEqual(got, want) {
+	if want := []Run{{0, ms, NoStack, 1, false}, {ms, 2 * ms, 2, 1, false}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Cover = %v, want %v", got, want)
 	}
 }
@@ -78,12 +78,12 @@ func TestCoverKeepsAnEntryWithNoStack(t *testing.T) {
 // The end of x: a run stops there and does not wrap.
 func TestCoverAtTheEdges(t *testing.T) {
 	got := Cover([]Entry{{At: 3 * ms, Count: 1, Stack: 1}, {At: 3 * ms, Count: 1, Stack: 2}}, ms)
-	if want := []Run{{3 * ms, 4 * ms, 2, 1}}; !reflect.DeepEqual(got, want) {
+	if want := []Run{{3 * ms, 4 * ms, 2, 1, false}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("two entries at one time: %v, want %v", got, want)
 	}
 	const top = math.MaxUint64
 	got = Cover([]Entry{{At: top - 10, Count: 1, Stack: 1}}, ms)
-	if want := []Run{{top - 10, top, 1, 1}}; !reflect.DeepEqual(got, want) {
+	if want := []Run{{top - 10, top, 1, 1, false}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("an entry at the end of x: %v, want %v", got, want)
 	}
 	if got := Cover([]Entry{{At: top, Count: 1, Stack: 1}}, ms); len(got) != 0 {

@@ -165,7 +165,7 @@ func TestTheTableAsJSON(t *testing.T) {
     "guess": true
   },
   "guesses": [
-    "waiting: a function is taken to be one a parked thread sits in when its name is on a short list; the file's own record of what a thread was doing is not read",
+    "waiting: a function is taken to be one a parked thread sits in when its name is on a short list; the file does not record which threads were on a CPU",
     "time: a sample is taken to last until the next on its thread, and for one sampling interval where the next is too far off to trust"
   ],
   "functions": [
@@ -298,5 +298,51 @@ func TestFoldedStacksOfASelection(t *testing.T) {
 	a.WriteFolded(&out)
 	if want := "(no stack) 1000000\na:b 1000000\n"; out.String() != want {
 		t.Errorf("the folded stacks are %q, want %q", out.String(), want)
+	}
+}
+
+// Of a profile that measured which threads were on a CPU, waiting is that
+// and no guess: the table says so, and no function is waiting by its name.
+func TestTheTableOfAProfileThatMeasured(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/small.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(raw), `"name": "main", "isMainThread": true,`, `"name": "main", "isMainThread": true, "markers": {"length": 3,
+		"startTime": [0, 2, 3], "endTime": [2, 3, 5], "data": [{"type": "OnCPU"}, {"type": "OffCPU"}, {"type": "OnCPU"}]},`, 1)
+	text = strings.Replace(text, `"name": "worker", "isMainThread": false,`, `"name": "worker", "isMainThread": false, "markers": {"length": 1,
+		"startTime": [2], "endTime": [41], "data": [{"type": "OffCPU"}]},`, 1)
+	p, err := ffprofile.Read(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Add(p, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, _ := NewTop(a, "small.json", BySelf, 0)
+	if top.Total != 12*ms || top.Waiting.Total != 8*ms || top.Waiting.Guess || !strings.Contains(top.Waiting.By, "on a CPU") || len(top.Guesses) != 1 || !strings.HasPrefix(top.Guesses[0], "time:") {
+		t.Errorf("the table has %d ns, %d of it waiting, told by %q, a guess %v; and the guesses %q", top.Total, top.Waiting.Total, top.Waiting.By, top.Waiting.Guess, top.Guesses)
+	}
+	for _, f := range top.Functions {
+		if f.Waiting {
+			t.Errorf("%s is waiting by its name, in a profile that measured", f.Name)
+		}
+	}
+	var out bytes.Buffer
+	top.WriteText(&out)
+	if first, _, _ := strings.Cut(out.String(), "\n"); !strings.HasSuffix(first, "; 8.00 ms of it is off CPU") {
+		t.Errorf("the first line is %q", first)
+	}
+	// Without it: what was on a CPU, whatever function it was in.
+	on, _ := Add(p, Options{NoWaiting: true})
+	top, _ = NewTop(on, "small.json", BySelf, 0)
+	if top.Total != 4*ms || rows(top) != "main.work 4/4, main.main 0/4" {
+		t.Errorf("without off CPU: %d ns, rows %s", top.Total, rows(top))
+	}
+	out.Reset()
+	top.WriteText(&out)
+	if first, _, _ := strings.Cut(out.String(), "\n"); !strings.HasSuffix(first, ", without off CPU") {
+		t.Errorf("without it the first line is %q", first)
 	}
 }

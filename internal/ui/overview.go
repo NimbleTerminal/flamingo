@@ -48,11 +48,12 @@ func (m *Model) describeOverview(row int, x0, x1 uint64) (string, profile.GroupI
 	if !ok {
 		return "", noGroup
 	}
-	group := m.grouping.OfStack(m.p, r.Stack)
+	group := m.grouping.OfRun(m.p, r)
 	if m.hideWaiting && group == m.grouping.Waiting {
 		return "", noGroup // it is not drawn
 	}
 	th := m.p.Threads[thread]
+	at := max(x0, r.Start)
 	what := "(no stack)"
 	if r.Stack != profile.NoStack {
 		node := m.p.Stacks[r.Stack]
@@ -62,7 +63,23 @@ func (m *Model) describeOverview(row int, x0, x1 uint64) (string, profile.GroupI
 		}
 		what = fmt.Sprintf("%s  %d %s", m.p.Funcs[node.Func].Name, node.Depth+1, frames)
 	}
-	return fmt.Sprintf("thread %s %d  %s  %s", th.Name, th.TID, view.Clock(max(x0, r.Start)-m.whole.FileX0), what), group
+	// What the profile measured of the thread then, where it did.
+	if m.p.CPUMeasured {
+		if r.Off {
+			what += "  off CPU"
+		} else {
+			what += "  on CPU"
+		}
+	}
+	for _, state := range []struct {
+		name      string
+		stretches []profile.Stretch
+	}{{"has GIL", th.HasGIL}, {"waiting for GIL", th.WaitingForGIL}, {"GC collecting", th.Collecting}} {
+		if profile.In(state.stretches, at) {
+			what += ", " + state.name
+		}
+	}
+	return fmt.Sprintf("thread %s %d  %s  %s", th.Name, th.TID, view.Clock(at-m.whole.FileX0), what), group
 }
 
 // runIn returns the first run that covers any of [x0, x1).

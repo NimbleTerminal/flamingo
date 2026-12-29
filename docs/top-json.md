@@ -27,8 +27,8 @@ given another meaning, without one.
 | `selection` | object | What was added up, below |
 | `total` | number | The selection's weight: what the options keep of it |
 | `no_stack` | number | How much of `total` is of samples with no stack, which no function has |
-| `waiting` | object | `total`: how much of `total` ends in a function a parked thread sits in. `by`: `"function name"`. `guess`: `true`. It is 0 with `--no-waiting`, which left it out |
-| `guesses` | array of strings | What the file does not say and flamingo has taken to be so, a sentence each: always waiting, and for a timed profile how long a sample lasts |
+| `waiting` | object | `total`: how much of `total` is waiting. `by`: how that was told. `guess`: whether it is a guess. Of a profile that recorded which threads were on a CPU (Chronon 0.18 and later), it is the time they were measured to be off one, `by` says so, and `guess` is `false`. Otherwise it is what ends in a function a parked thread sits in, `by` is `"function name"`, and `guess` is `true`. It is 0 with `--no-waiting`, which left it out |
+| `guesses` | array of strings | What the file does not say and flamingo has taken to be so, a sentence each: waiting, unless the profile measured it, and for a timed profile how long a sample lasts. It may be empty |
 | `functions` | array | The rows, below, in the order of `--sort` (own weight by default), at most `--limit` of them (all by default) |
 | `functions_in_selection` | number | How many rows there are before any limit |
 
@@ -50,7 +50,7 @@ A row of `functions`:
 | `name` | string | The function's name, with any control characters replaced |
 | `file`, `line` | string, number | Where it is defined, when the profile says |
 | `group` | string | What the screens colour it by: a Go function's package, or for other code its file |
-| `waiting_by_name` | boolean | Present and `true` for a function that is taken to be one a parked thread sits in. A guess from the name |
+| `waiting_by_name` | boolean | Present and `true` for a function that is taken to be one a parked thread sits in. A guess from the name, and never present of a profile that measured waiting |
 | `self` | number | The weight with the function last on the stack |
 | `total` | number | The weight with it anywhere on the stack. A stretch counts once however many times the function is on the stack then |
 | `self_share`, `total_share` | number | The same as shares of the selection's `total`, 0 to 1 |

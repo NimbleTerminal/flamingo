@@ -40,8 +40,8 @@ func NewCompared(before, after *profile.Profile, beforeName, afterName string) (
 			return profile.Side{P: p, W: m.Weights(), Name: name, Unit: m.Unit}
 		}
 		runs := make([][]profile.Run, len(p.Threads))
-		for i, th := range p.Threads {
-			runs[i] = profile.Cover(th.Entries, p.Interval)
+		for i := range p.Threads {
+			runs[i] = p.Runs(i)
 		}
 		return profile.Side{P: p, W: profile.Weigh(p, runs, profile.Everything(), profile.Filter{}), Name: name, Unit: "nanoseconds"}
 	}

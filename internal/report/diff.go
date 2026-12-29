@@ -73,6 +73,9 @@ type Diff struct {
 	// and FunctionsInEither how many there are before any limit.
 	Functions         []Change `json:"functions"`
 	FunctionsInEither int      `json:"functions_in_either"`
+
+	// waitingLabels is what waiting is called on each side.
+	waitingLabels [2]string
 }
 
 // The orders of a difference, beside those of a table: by how much the own
@@ -97,11 +100,17 @@ func NewDiff(before, after *Added, beforeFile, afterFile, order string, limit in
 	d := &Diff{
 		Schema: DiffSchema, Before: side(before, beforeFile), After: side(after, afterFile),
 		Compared: "shares of each selection's total: a change is the share after less the share before",
-		Guesses:  []string{"waiting: a function is taken to be one a parked thread sits in when its name is on a short list; the file's own record of what a thread was doing is not read"},
+		Guesses:  []string{},
+	}
+	measured := before.Grouping.Measured && after.Grouping.Measured
+	if !measured {
+		d.Guesses = append(d.Guesses, guessWaiting)
 	}
 	if d.Before.Timed || d.After.Timed {
-		d.Guesses = append(d.Guesses, "time: a sample is taken to last until the next on its thread, and for one sampling interval where the next is too far off to trust")
+		d.Guesses = append(d.Guesses, guessTime)
 	}
+	labels := [2]string{before.WaitingLabel(), after.WaitingLabel()}
+	d.waitingLabels = labels
 	type key struct{ name, file string }
 	at := map[key]int{}
 	add := func(a *Added, after bool) {
@@ -120,7 +129,7 @@ func NewDiff(before, after *Added, beforeFile, afterFile, order string, limit in
 			if !ok {
 				i = len(d.Functions)
 				at[k] = i
-				d.Functions = append(d.Functions, Change{Name: f.Name, File: f.File, Group: profile.GroupName(f), Waiting: profile.IsWaiting(f.Name)})
+				d.Functions = append(d.Functions, Change{Name: f.Name, File: f.File, Group: profile.GroupName(f), Waiting: !measured && profile.IsWaiting(f.Name)})
 			}
 			w := &d.Functions[i].Before
 			if after {
@@ -191,7 +200,7 @@ func points(change float64) string {
 // totals, that it is shares that are compared, and then the rows.
 func (d *Diff) WriteText(w io.Writer) error {
 	var b strings.Builder
-	for _, s := range []struct {
+	for i, s := range []struct {
 		label string
 		Side
 	}{{"before", d.Before}, {"after ", d.After}} {
@@ -206,7 +215,7 @@ func (d *Diff) WriteText(w io.Writer) error {
 			fmt.Fprintf(&b, ", with %q on the stack", s.Selection.Search)
 		}
 		if s.Selection.Waiting == "left out" {
-			fmt.Fprintf(&b, ", without %s", profile.WaitingName)
+			fmt.Fprintf(&b, ", without %s", d.waitingLabels[i])
 		}
 		b.WriteString("\n")
 	}

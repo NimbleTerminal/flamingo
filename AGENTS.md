@@ -6,8 +6,11 @@ Project rules and architectural invariants for agents and humans working on
 ## Core Principles
 
 1. **The screen never presents a guess as a measurement.**
-   Waiting is inferred from function names, so the group is always called
-   `waiting (by name)` (`profile.WaitingName`). Where a thread was not
+   Where waiting is inferred from function names the group is always called
+   `waiting (by name)` (`profile.WaitingName`). It is `off CPU` only of a
+   profile that measured which threads were on a CPU
+   (`profile.Profile.CPUMeasured`, `Grouping.Measured`), and then it is the
+   time that was measured, not the names. Where a thread was not
    sampled the picture is empty: `profile.Cover` leaves a hole between two
    samples that are too far apart and never draws across it.
    A file that says how much and not when is untimed

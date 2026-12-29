@@ -159,3 +159,16 @@ func TestBarsWhere(t *testing.T) {
 		t.Errorf("bars %+v\nwant %+v", got, want)
 	}
 }
+
+// The frame that stands for the frames a profiler could not capture is in a
+// group of its own, whatever file it is said to be of.
+func TestAStackCutShortIsNoFunction(t *testing.T) {
+	for _, f := range []Func{{Name: Truncated}, {Name: Truncated, File: "python.c"}} {
+		if got := GroupName(f); got != TruncatedGroup {
+			t.Errorf("GroupName(%+v) = %q, want %q", f, got, TruncatedGroup)
+		}
+	}
+	if got := GroupName(Func{Name: "<stack truncated>.x", File: "a.c"}); got == TruncatedGroup {
+		t.Errorf("a function with a name like it is in the group %q", got)
+	}
+}

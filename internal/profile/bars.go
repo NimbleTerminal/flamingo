@@ -26,7 +26,7 @@ func Bars(p *Profile, runs []Run, g *Grouping, m *Match) []Bar {
 func BarsWhere(p *Profile, runs []Run, g *Grouping, lit func(StackID) bool) []Bar {
 	var bars []Bar
 	for _, r := range runs {
-		b := Bar{Start: r.Start, End: r.End, Group: g.OfStack(p, r.Stack), Matched: lit(r.Stack)}
+		b := Bar{Start: r.Start, End: r.End, Group: g.OfRun(p, r), Matched: lit(r.Stack)}
 		if n := len(bars); n > 0 && bars[n-1].End == b.Start && bars[n-1].Group == b.Group && bars[n-1].Matched == b.Matched {
 			bars[n-1].End = b.End
 			continue
@@ -40,7 +40,7 @@ func BarsWhere(p *Profile, runs []Run, g *Grouping, lit func(StackID) bool) []Ba
 func Busy(runs []Run, p *Profile, g *Grouping) uint64 {
 	busy := uint64(0)
 	for _, r := range runs {
-		if g.OfStack(p, r.Stack) != g.Waiting {
+		if g.OfRun(p, r) != g.Waiting {
 			busy += r.End - r.Start
 		}
 	}

@@ -353,7 +353,7 @@ func (m *Model) mergedSubject() string {
 		s = fmt.Sprintf("%s  %s (%s)  %s", what, measure.Name, measure.Unit, m.amount(m.of.w.Total))
 	}
 	if m.hideWaiting {
-		s += " without " + profile.WaitingName
+		s += " without " + m.grouping.WaitingLabel()
 	}
 	// The function comes last: a narrow title is cut from its end, and the
 	// function is also the row numbered 0.

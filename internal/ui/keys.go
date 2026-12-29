@@ -363,7 +363,7 @@ func (m *Model) helpKeys() []string {
 			"enter            zoom into the selected box",
 			"0                all of it again",
 			"i                invert: what stacks end in first, callers below",
-			"w                leave out or count " + profile.WaitingName,
+			"w                leave out or count " + m.grouping.WaitingLabel(),
 			"t                the functions, as a table",
 			"c                callers and callees of the selected function",
 		}, common...)
@@ -374,7 +374,7 @@ func (m *Model) helpKeys() []string {
 			"↑ ↓  k j         select a function (PgUp PgDn: a screen)",
 			"s                order by own time, by total, by name",
 			"enter            search for the selected function",
-			"w                leave out or count " + profile.WaitingName,
+			"w                leave out or count " + m.grouping.WaitingLabel(),
 			"f                the merged flame graph",
 			"c                callers and callees of the selected function",
 		}, common...)
@@ -386,7 +386,7 @@ func (m *Model) helpKeys() []string {
 			"← →  h l  , .    select the box before, or after, on this row",
 			"click            select a box",
 			"enter, c         callers and callees of the selected function",
-			"w                leave out or count " + profile.WaitingName,
+			"w                leave out or count " + m.grouping.WaitingLabel(),
 		}, common...)
 		keys = append(keys, "esc              back")
 	default:
@@ -398,7 +398,7 @@ func (m *Model) helpKeys() []string {
 			"+ -, wheel       zoom in and out in time",
 			"← →  h l, drag   move earlier and later",
 			"0                the whole profile",
-			"w                hide or show " + profile.WaitingName,
+			"w                hide or show " + m.grouping.WaitingLabel(),
 			"[ ]              the range starts, or ends, at the screen's edge",
 			"right-drag       mark a range (or Alt and drag)",
 			"space  a         mark the thread; every thread again",

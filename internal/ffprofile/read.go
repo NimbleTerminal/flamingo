@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -73,7 +74,29 @@ type (
 			File []*int `json:"fileName"`
 			Line []*int `json:"lineNumber"`
 		} `json:"funcTable"`
+		// The markers that say what the thread was doing over a stretch
+		// of time, which Chronon writes from what it found at each sample.
+		Markers *struct {
+			Start  []*float64 `json:"startTime"` // ms
+			End    []*float64 `json:"endTime"`
+			Data   []*marker  `json:"data"`
+			Length int        `json:"length"`
+		} `json:"markers"`
 	}
+	marker struct {
+		Type string `json:"type"`
+	}
+)
+
+// The types of Chronon's markers that are kept. It writes others, the
+// stretches in which a thread held no GIL or ran Python code say, which say
+// nothing these do not.
+const (
+	markerOnCPU      = "OnCPU"
+	markerOffCPU     = "OffCPU"
+	markerHasGIL     = "HasGIL"
+	markerWaitingGIL = "WaitingForGIL"
+	markerCollecting = "GCCollecting"
 )
 
 // id is a process or thread id, which writers give as a number or as a
@@ -259,6 +282,56 @@ func read(r io.Reader) (*profile.Profile, error) {
 			}
 			out.Entries[j] = e
 		}
+		// What it was measured to be doing.
+		if mk := t.Markers; mk != nil {
+			if mk.Length < 0 || len(mk.Start) < mk.Length || len(mk.End) < mk.Length || len(mk.Data) < mk.Length {
+				return nil, wrong("%d markers, with %d start times, %d end times and %d of data", mk.Length, len(mk.Start), len(mk.End), len(mk.Data))
+			}
+			kept := map[string]*[]profile.Stretch{markerOffCPU: &out.OffCPU, markerHasGIL: &out.HasGIL, markerWaitingGIL: &out.WaitingForGIL, markerCollecting: &out.Collecting}
+			for j := range mk.Length {
+				if mk.Data[j] == nil {
+					continue
+				}
+				kind := mk.Data[j].Type
+				into := kept[kind]
+				if into == nil && kind != markerOnCPU {
+					continue // a marker of another kind: not read
+				}
+				place := func(format string, args ...any) error {
+					return wrong("marker %d, %s, %s", j, kind, fmt.Sprintf(format, args...))
+				}
+				if mk.Start[j] == nil {
+					return nil, place("has no start")
+				}
+				if mk.End[j] == nil {
+					return nil, place("has no end")
+				}
+				start, ok := nanos(*mk.Start[j])
+				if !ok || *mk.Start[j] < 0 {
+					return nil, place("starts at %v ms", *mk.Start[j])
+				}
+				end, ok := nanos(*mk.End[j])
+				if !ok {
+					return nil, place("ends at %v ms", *mk.End[j])
+				}
+				if end < start {
+					return nil, place("ends at %v ms, before it starts at %v ms", *mk.End[j], *mk.Start[j])
+				}
+				if kind == markerOnCPU {
+					// That a thread was ever on a CPU is what says the
+					// file measured it: one that did not has every
+					// thread off a CPU from its first sample to its last.
+					p.CPUMeasured = true
+					continue
+				}
+				if end > start {
+					*into = append(*into, profile.Stretch{Start: start, End: end})
+				}
+			}
+			for _, s := range kept {
+				*s = joined(*s)
+			}
+		}
 		p.Threads = append(p.Threads, out)
 	}
 	return p, nil
@@ -276,4 +349,19 @@ func nanos(ms float64) (uint64, bool) {
 		return 0, false
 	}
 	return uint64(ns), true
+}
+
+// joined returns stretches in time order, with those that touch or overlap
+// made one.
+func joined(s []profile.Stretch) []profile.Stretch {
+	sort.Slice(s, func(i, j int) bool { return s[i].Start < s[j].Start })
+	out := s[:0]
+	for _, x := range s {
+		if n := len(out); n > 0 && x.Start <= out[n-1].End {
+			out[n-1].End = max(out[n-1].End, x.End)
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
 }

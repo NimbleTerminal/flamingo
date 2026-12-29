@@ -39,6 +39,7 @@ func FuzzRead(f *testing.F) {
 	f.Add(zipped.Bytes())
 	f.Add(zipped.Bytes()[:zipped.Len()/2]) // cut short
 	f.Add([]byte(`{}`))
+	f.Add(bytes.Replace(small, []byte(`"name": "main", "isMainThread": true,`), []byte(`"name": "main", "isMainThread": true, "markers": {"length": 3, "startTime": [0, 2, 1], "endTime": [2, 5, 3], "data": [{"type": "OnCPU"}, {"type": "OffCPU"}, {"type": "GCCollecting"}]},`), 1))
 	f.Add([]byte(`[1,2]`))
 	f.Add([]byte(`{"meta":{"interval":1e-9,"preprocessedProfileVersion":57},"shared":{"stringArray":[]},"threads":[]}`))
 	for _, edit := range [][2]string{
@@ -102,6 +103,16 @@ func FuzzRead(f *testing.F) {
 			}
 		}
 		for _, th := range p.Threads {
+			// What was measured of a thread is stretches in time order
+			// that do not touch, each of some length.
+			for _, stretches := range [][]profile.Stretch{th.OffCPU, th.HasGIL, th.WaitingForGIL, th.Collecting} {
+				for i, x := range stretches {
+					if x.End <= x.Start || (i > 0 && x.Start <= stretches[i-1].End) {
+						t.Fatalf("thread %d has the stretches %v", th.TID, stretches)
+					}
+				}
+			}
+			p.Runs(len(p.Threads) - 1)
 			clean("thread", th.Name)
 			clean("process", th.Process)
 			for i, e := range th.Entries {

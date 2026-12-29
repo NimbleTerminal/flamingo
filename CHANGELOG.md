@@ -80,6 +80,13 @@
 - `flamingo diff before after` prints what changed between two profiles,
   function by function, by share of each profile's total and not by weight.
   `--json` prints the schema `flamingo.diff/1`.
+- Where a profile measured which threads were on a CPU, as Chronon 0.18
+  writes into its gecko output, waiting is that: the group is `off CPU`, the
+  time and not the function decides, and nothing about it is a guess, on
+  screen or in `top --json`. A file in which no thread was ever on a CPU did
+  not measure, and keeps `waiting (by name)`. The line under the title also
+  says when a Python thread held the GIL or waited for it, and when the
+  collector ran. `<stack truncated>` has a group of its own.
 - `flamingo before after` shows the two compared: the merged graph of one
   side, `v` for the other, with each box in the colour of how its share
   changed, in steps that are the legend's; and the table with the changes,

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -290,8 +291,8 @@ func newModel(p *profile.Profile, name string, diff bool) (*Model, error) {
 		return m, nil
 	}
 	x0, x1 := ^uint64(0), uint64(0)
-	for i, th := range p.Threads {
-		m.runs[i] = profile.Cover(th.Entries, p.Interval)
+	for i := range p.Threads {
+		m.runs[i] = p.Runs(i)
 		if n := len(m.runs[i]); n > 0 {
 			x0, x1 = min(x0, m.runs[i][0].Start), max(x1, m.runs[i][n-1].End)
 			m.order = append(m.order, i)
@@ -990,8 +991,18 @@ func (m *Model) describeSelection() (string, profile.GroupID) {
 	}
 	thread := m.order[m.sel]
 	th := m.p.Threads[thread]
-	return fmt.Sprintf("thread %s %d  sampled %s  %s %s", th.Name, th.TID,
-		view.Clock(m.covered[thread]), profile.WaitingName, view.Clock(m.covered[thread]-m.busy[thread])), noGroup
+	s := fmt.Sprintf("thread %s %d  sampled %s  %s %s", th.Name, th.TID,
+		view.Clock(m.covered[thread]), m.grouping.WaitingLabel(), view.Clock(m.covered[thread]-m.busy[thread]))
+	// What else the profile measured of it, over all of its time.
+	for _, state := range []struct {
+		name      string
+		stretches []profile.Stretch
+	}{{"has GIL", th.HasGIL}, {"waiting for GIL", th.WaitingForGIL}, {"GC collecting", th.Collecting}} {
+		if len(state.stretches) > 0 {
+			s += "  " + state.name + " " + view.Clock(profile.Overlap(state.stretches, 0, math.MaxUint64))
+		}
+	}
+	return s, noGroup
 }
 
 // legendItems is the legend of the picture in view, an entry for each

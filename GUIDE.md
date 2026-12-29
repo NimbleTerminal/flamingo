@@ -133,7 +133,8 @@ thread gofmt 1929873  1.204 s  go/printer.(*printer).expr  15 frames  ■ go/pri
   profile on screen.
 - **The line under it** says what is under the mouse: the thread, the time,
   the function the thread was in and how deep its stack was, and that
-  function's group in its colour. With the mouse elsewhere, or once a key
+  function's group in its colour, and what the profile measured of the
+  thread then, where it did ([section 10](#10-colours-and-groups)). With the mouse elsewhere, or once a key
   has moved the selection, it says what is selected: the thread, how long it
   was sampled for, and how much of that is in the waiting group. To its
   right is the legend, as many groups as fit.
@@ -350,10 +351,34 @@ it. Go's main package is called `main` in a profile whatever module it is
 in, so it is taken to be yours. `m` shows everything again, and the title
 says when the rest is dimmed.
 
-Waiting is a guess from names, which is why the group is called what it is.
-A profile may record what each thread was really doing, on a CPU or off it;
-flamingo does not read that yet. A thread blocked in a function that is not
-on the list shows as working.
+Waiting is a guess from names, which is why the group is called what it is:
+a thread blocked in a function that is not on the list shows as working.
+
+**Where the profile measured it, there is no guess.** Chronon, from 0.18,
+records at each sample whether the thread was on a CPU, and writes it into
+the profile. flamingo reads that, and for such a profile:
+
+- the group is called `off CPU`, and it is the time the thread was measured
+  to be off one, whatever function it was in. No function is waiting by its
+  name;
+- `w` hides that time, the merged views leave it out, and `flamingo top`
+  says how much of it there is and that it is no guess;
+- the line under the title says of the time under the mouse `on CPU` or
+  `off CPU`, and for a Python program also `has GIL`, `waiting for GIL` and
+  `GC collecting`, which Chronon records too. The selected thread's line
+  has how long each was.
+
+The two can differ a good deal. In one capture of a Go program the list of
+names found 9.0 s of waiting, and the profiler had measured 12.0 s off a
+CPU: a thread blocked in a system call is in no function on the list.
+
+A file counts as having measured when some thread in it was ever on a CPU.
+An older Chronon wrote every thread as off a CPU from first sample to last,
+which says nothing, and for those files the guess stays, under its name.
+
+A frame called `<stack truncated>` is Chronon's mark of a stack too deep to
+capture whole. It is no function, and has a group of its own,
+`(stack cut short)`.
 
 ## 11. How long a sample lasts
 
