@@ -37,8 +37,13 @@ const version = "flamingo 0.0.0 (exploration)"
 func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: flamingo [--module path] <profile | ->")
+		fmt.Fprintln(flag.CommandLine.Output(), "       flamingo top [--json] [options] <profile | ->     the functions, printed")
+		fmt.Fprintln(flag.CommandLine.Output(), "       flamingo folded [options] <profile | ->          folded stacks, printed")
 		fmt.Fprintln(flag.CommandLine.Output(), "  a profile is Firefox Profiler JSON, pprof or folded stacks, gzipped or not; - is standard input")
 		flag.PrintDefaults()
+	}
+	if ran, code := headless(os.Args[1:]); ran {
+		os.Exit(code)
 	}
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	module := flag.String("module", "", "the Go module `path` that is the program's own: packages outside it are dimmed (m shows them again)")
@@ -77,6 +82,7 @@ func run(path, module string) error {
 	}
 	defer m.Close()
 	m.SetModule(module)
+	m.SetSave(save)
 	m.Loaded(time.Since(started))
 	// booba runs the program in a terminal, or built for a browser in the
 	// page's.

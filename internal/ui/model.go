@@ -182,6 +182,11 @@ type Model struct {
 	// measure is which of an untimed profile's measures is shown, an index
 	// into p.Measures.
 	measure int
+	// save writes a file where the person can find it, and says where,
+	// when the program has been given a way to. note is what the last
+	// export said, which the title shows until the next key.
+	save func(name string, data []byte) (string, error)
+	note string
 	// keyed is whether a key moved the selection since the mouse last
 	// moved: then the line under the title is the selection's.
 	keyed bool
@@ -388,6 +393,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case m.help:
 			m.help = false // any key takes the list away, and does no more
 		default:
+			m.note = ""
 			cmds = append(cmds, m.handleKey(v))
 		}
 	case tea.PasteMsg:
@@ -701,6 +707,9 @@ func (m *Model) status() string {
 		return "loaded in " + view.Clock(uint64(m.loaded))
 	}
 	var parts []string
+	if m.note != "" {
+		parts = append(parts, m.note)
+	}
 	if s := m.searchStatus(); s != "" {
 		parts = append(parts, s)
 	}

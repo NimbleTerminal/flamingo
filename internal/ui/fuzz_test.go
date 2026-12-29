@@ -103,12 +103,19 @@ func FuzzModel(f *testing.F) {
 			t.Fatal(err)
 		}
 		defer m.Close()
+		m.SetSave(func(name string, data []byte) (string, error) {
+			// What is written is folded stacks, under a name that is one.
+			if _, err := folded.Read(bytes.NewReader(data)); err != nil || name == "" || strings.ContainsAny(name, "/\\ \n") || !strings.HasSuffix(name, ".folded") {
+				t.Fatalf("an export wrote %q, which is not read back: %v", name, err)
+			}
+			return name, nil
+		})
 		if which >= 128 {
 			m.SetModule([]string{"go", "main", "runtime/internal", "no/such/module"}[int(which)%4])
 		}
 		keys := []string{"m", "+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " ",
 			"n", "N", "?", ",", ".", "<", ">",
-			"f", "t", "c", "i", "s", "[", "]", "a", "f", "t", "c", "v"}
+			"f", "t", "c", "i", "s", "[", "]", "a", "f", "t", "c", "v", "e"}
 		send := func(msg tea.Msg) { m.Update(msg) }
 		send(tea.WindowSizeMsg{Width: int(width), Height: int(height)})
 		check := func(step int, did string) {

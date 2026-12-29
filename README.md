@@ -36,7 +36,7 @@ in it has every screen. It also reads pprof, which Go writes, and folded
 stacks, which say how much and not when: of those it has the adding up. It
 is an exploration: small, and expected to change.
 
-[**Try it in your browser →**](https://nimbleterminal.github.io/flamingo/) · [Guide](./GUIDE.md) · [Changelog](./CHANGELOG.md) · [Architecture & Invariants](./AGENTS.md)
+[**Try it in your browser →**](https://nimbleterminal.github.io/flamingo/) · [Guide](./GUIDE.md) · [`top --json`](./docs/top-json.md) · [Changelog](./CHANGELOG.md) · [Architecture & Invariants](./AGENTS.md)
 
 <p>
   <a href="https://nimbleterminal.github.io/flamingo/"><img src="docs/media/demo.gif" alt="flamingo in a terminal on three threads of gofmt: the overview, every group's colour, the overview without waiting, one thread's flame chart with names in its boxes, zoomed, searched for printer, and back; then a range of time marked and added up as a merged flame graph, without waiting, as a table of functions, and as one function's callers and callees" width="840"></a>
@@ -95,6 +95,9 @@ flamingo profile.json
 flamingo --module github.com/you/app profile.json    # dim what is not yours
 flamingo cpu.pb.gz                                   # pprof: no times, so the merged views only
 perf script | inferno-collapse-perf | flamingo -     # folded stacks, from standard input
+flamingo top --from 1.2s --to 1.4s --no-waiting profile.json   # the functions of a stretch, printed
+flamingo top --json profile.json                     # the same for a program to read
+flamingo folded profile.json > out.folded            # folded stacks, for other tools
 task run                    # the sample in this repository
 task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 ```
@@ -120,6 +123,7 @@ task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 | on the table: `s`, `Enter` | order by own time, total or name; search for the selected function |
 | `m` | with `--module`, dim what is outside the module, or not |
 | `v` | of a pprof profile, its next sample type |
+| `e` | write what is added up as folded stacks: to a file, or in a browser a download |
 | `g` | show the whole legend, every group, on lines of its own; again to fold it |
 | `?` | list the keys of the screen in view |
 | `q` | quit |
@@ -139,6 +143,7 @@ is sent nowhere.
 | `internal/ffprofile` | Reads the JSON into threads, functions, stacks and samples. Refuses what it does not know |
 | `internal/pprof`, `internal/folded` | Read pprof, with a decoder of its own, and folded stacks, into functions, stacks and a weight for each stack: neither has times |
 | `internal/formats` | Tells which of the three a file is from its bytes |
+| `internal/report` | Adds a selection up with no screen: the table as text or JSON, and folded stacks. What `flamingo top` and `flamingo folded` print |
 | `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search, and a selection's time added up by stack: a merged tree, a function table, callers and callees. No GPU and no terminal |
 | `internal/view` | The window of time, the GPU scene, a view with a row for each terminal row, and where names go over the picture |
 | `internal/ui` | The program: a Bubble Tea model with the screens, the selection, the legend and the search |
@@ -200,8 +205,7 @@ capture.
   unit is one of time. pprof's labels are not read, so its samples are not
   told apart by thread, and a difference of two profiles, with values below
   zero, is refused.
-- **No difference of two profiles**, and nothing is written out: the merged
-  views are on screen only.
+- **No difference of two profiles.**
 - **`--module` is the terminal's.** The browser page has no way to name a
   module yet.
 - **Python's states** (the GIL, garbage collection, exceptions) and the

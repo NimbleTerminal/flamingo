@@ -120,6 +120,8 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 			m.texts = m.names()
 			m.request++
 		}
+	case "e":
+		m.export()
 	case "v":
 		if n := len(m.p.Measures); n > 1 {
 			m.measure = (m.measure + 1) % n
@@ -391,6 +393,9 @@ func (m *Model) helpKeys() []string {
 	}
 	if m.inModule != nil {
 		keys = append(keys, "m                dim, or not, what is outside "+m.module)
+	}
+	if m.save != nil {
+		keys = append(keys, "e                write what is added up as folded stacks")
 	}
 	if n := len(m.p.Measures); n > 1 {
 		keys = append(keys, fmt.Sprintf("v                the next of the file's %d sample types", n))

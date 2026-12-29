@@ -5,11 +5,9 @@ package ui
 
 import (
 	"fmt"
-	"math"
-	"strconv"
-	"strings"
 
 	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/units"
 	"nimbleterminal.dev/flamingo/internal/view"
 )
 
@@ -59,37 +57,5 @@ func (m *Model) amount(v uint64) string {
 	if m.p.Timed() {
 		return view.Clock(v)
 	}
-	scale := uint64(0)
-	switch strings.ToLower(m.p.Measures[m.measure].Unit) {
-	case "nanoseconds", "nanosecond", "ns":
-		scale = 1
-	case "microseconds", "microsecond", "us", "µs":
-		scale = 1e3
-	case "milliseconds", "millisecond", "ms":
-		scale = 1e6
-	case "seconds", "second", "s":
-		scale = 1e9
-	case "bytes", "byte":
-		return byteCount(v)
-	default:
-		return strconv.FormatUint(v, 10)
-	}
-	if v > math.MaxUint64/scale {
-		return view.Clock(math.MaxUint64) // more than any clock shows
-	}
-	return view.Clock(v * scale)
-}
-
-// byteCount writes a number of bytes in the largest unit that keeps it
-// above 1.
-func byteCount(v uint64) string {
-	switch {
-	case v >= 1<<30:
-		return fmt.Sprintf("%.2f GiB", float64(v)/(1<<30))
-	case v >= 1<<20:
-		return fmt.Sprintf("%.2f MiB", float64(v)/(1<<20))
-	case v >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(v)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", v)
+	return units.Amount(m.p.Measures[m.measure].Unit, v)
 }

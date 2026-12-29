@@ -70,3 +70,10 @@
   has the table and callers and callees, and says in a line why it has no
   overview. Its weights are in the file's unit, written as time only when
   the unit is one of time. `v` goes to a pprof profile's next sample type.
+- `flamingo top` and `flamingo folded` print a selection's functions and its
+  folded stacks and exit, with `--from`, `--to`, `--thread`, `--search`,
+  `--no-waiting` and `--type`. `top --json` carries the same numbers as the
+  screen, with their unit, the selection, and what is a guess; its schema is
+  in `docs/top-json.md`.
+- `e` writes what the screen adds up as folded stacks: to a new file beside
+  where the program was started, or in a browser as a download.

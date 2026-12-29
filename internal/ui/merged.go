@@ -71,19 +71,22 @@ func (m *Model) full() view.Window {
 
 // weigh adds the selection's time up again, as waiting is hidden or shown
 // now.
-func (m *Model) weigh() {
+func (m *Model) weigh() { m.weighInto(m.of) }
+
+// weighInto adds up what a merged screen would be of.
+func (m *Model) weighInto(of *merged) {
 	f := profile.Filter{}
 	if m.hideWaiting {
 		f.HideWaiting = m.grouping
 	}
 	if m.p.Timed() {
-		m.of.w = profile.Weigh(m.p, m.runs, m.of.sel, f)
+		of.w = profile.Weigh(m.p, m.runs, of.sel, f)
 	} else {
 		// A profile with no times is weighed already, by its file.
-		m.of.w = m.p.Measures[m.measure].Weights().Filtered(m.p, f)
+		of.w = m.p.Measures[m.measure].Weights().Filtered(m.p, f)
 	}
-	m.of.made++
-	m.of.matchedFor = nil
+	of.made++
+	of.matchedFor = nil
 }
 
 // merge returns what a merged screen opened from the screen in view is of:

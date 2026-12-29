@@ -19,7 +19,8 @@ what it does not.
 11. [How long a sample lasts](#11-how-long-a-sample-lasts)
 12. [One colour to a column](#12-one-colour-to-a-column)
 13. [In a browser](#13-in-a-browser)
-14. [Limits worth knowing](#14-limits-worth-knowing)
+14. [Without a screen: `top`, `folded`, and writing a file](#14-without-a-screen-top-folded-and-writing-a-file)
+15. [Limits worth knowing](#15-limits-worth-knowing)
 
 ## 1. What a profile is, and what flamingo shows of it
 
@@ -414,7 +415,47 @@ It needs a browser with WebGPU (a current Chrome, Edge or Safari), on HTTPS
 or localhost. Without one the terminal still starts, and says there is no
 GPU. To open another profile, load the page again.
 
-## 14. Limits worth knowing
+## 14. Without a screen: `top`, `folded`, and writing a file
+
+Two commands print what the merged screens show, and exit. They never take
+over the screen, so a script or an agent can use them.
+
+```sh
+flamingo top profile.json                                  # the functions, as a table
+flamingo top --from 1.2s --to 1.4s --no-waiting profile.json
+flamingo top --json --thread 1929884 profile.json          # for a program to read
+flamingo folded --search printer profile.json > out.folded # folded stacks
+```
+
+| Option | What it does |
+| --- | --- |
+| `--from`, `--to` | The range of time, from the profile's start: `1.2s`, `1400ms`, or seconds as a number |
+| `--thread` | A thread, by its id or its name. Give it again for another. All of them otherwise |
+| `--search` | Keep only what has a function whose name contains the text on its stack |
+| `--no-waiting` | Leave out what ends in a waiting function, which is a guess from its name |
+| `--type` | Of a pprof profile, the sample type by its name |
+| `top` only: `--json`, `--sort`, `--limit` | JSON; the order, `self`, `total` or `name`; the most rows (30, or all with `--json`) |
+
+The options may come before the profile or after it. The numbers are those
+of the screens for the same selection, added up by the same code. A search
+differs: on screen it dims what does not match, and here, where there is
+nothing to dim, it keeps only the stacks that match.
+
+The JSON carries what its numbers are of and in, and which of them rest on a
+guess: [its schema](docs/top-json.md).
+
+Folded stacks are the stack's functions from the root with semicolons
+between them, a space, and the weight: for a timed profile, nanoseconds of
+time covered. They are what `flamegraph.pl`, inferno and speedscope read,
+and flamingo reads them back, though without times.
+
+**From the program**, `e` writes what the screen adds up, or would add up
+if a merged screen were opened from it, as the same folded stacks: to a file
+beside where flamingo was started, named for the profile and the range, and
+never over a file that is there. The title says where it went. In a browser
+it is a download from the page. Nothing is sent anywhere.
+
+## 15. Limits worth knowing
 
 - **The whole file is read into memory.** The capture the sample was cut
   from, 2 seconds of 61 threads and 41,474 samples, is 3 MB and opens in a

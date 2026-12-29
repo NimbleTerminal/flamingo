@@ -46,6 +46,30 @@ func open(arg string) (io.ReadCloser, string, error) {
 	return io.NopCloser(bytes.NewReader(buf)), name, nil
 }
 
+// headless is the commands that print and exit, which a page has no use
+// for.
+func headless([]string) (bool, int) { return false, 0 }
+
+// save hands a file to the person as a download from the page: a link to
+// the bytes, clicked. Nothing is sent anywhere: the bytes go from the tab
+// to the disk.
+func save(name string, data []byte) (string, error) {
+	document := js.Global().Get("document")
+	if document.Type() != js.TypeObject || js.Global().Get("Blob").Type() != js.TypeFunction {
+		return "", errors.New("the page has no way to save a file")
+	}
+	bytes := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(bytes, data)
+	blob := js.Global().Get("Blob").New([]any{bytes}, map[string]any{"type": "text/plain"})
+	url := js.Global().Get("URL").Call("createObjectURL", blob)
+	link := document.Call("createElement", "a")
+	link.Set("href", url)
+	link.Set("download", name)
+	link.Call("click")
+	js.Global().Get("URL").Call("revokeObjectURL", url)
+	return "your downloads, as " + name, nil
+}
+
 // failed tells the page why the program could not run.
 func failed(err error) {
 	if report := js.Global().Get("flamingoFailed"); report.Type() == js.TypeFunction {

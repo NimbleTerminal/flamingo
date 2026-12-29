@@ -76,6 +76,8 @@ Project rules and architectural invariants for agents and humans working on
 | `internal/ffprofile/` | The reader of Firefox Profiler JSON |
 | `internal/pprof/`, `internal/folded/` | The readers of pprof, with its own decoder of that one message, and of folded stacks. Both give a profile with no times: `profile.Profile.Measures`. `pprof/pproftest` writes small pprof profiles for tests |
 | `internal/formats/` | Tells which format a file is from its bytes, and reads it |
+| `internal/report/` | A selection added up with no screen: the table as text or JSON (`docs/top-json.md`) and folded stacks. `cmd/flamingo/headless.go` prints them, and the program's export writes them |
+| `internal/units/` | Weights written for people: time, bytes, numbers |
 | `internal/profile/` | The model, `Cover`, groups, flame boxes, overview bars, search, and a selection's time added up: `Weigh`, the merged tree and its inverse, the function table, callers and callees. No GPU |
 | `internal/view/` | The window of time, the GPU scene, `Rows`, `Labels`, `Compose`. `window.go` and `scene.go` are adapted from ntspanmap's example viewer |
 | `internal/ui/` | The Bubble Tea model: the overview and a flame chart, the selection (`range.go`), the merged screens (`merged.go`), the paint, the column sampler, the legend, the search line |
@@ -83,7 +85,7 @@ Project rules and architectural invariants for agents and humans working on
 | `internal/tools/notices/` | Writes `THIRD_PARTY_NOTICES.md` |
 | `testdata/` | `small.json`, written by hand, and `chronon-slice.json`, cut from a real capture. `local/` is ignored |
 | `web/`, `scripts/` | The browser page, and its checks. Only `index.html`, `site.css` and `site.js` are tracked |
-| `docs/` | The demo's tape and recording |
+| `docs/` | The demo's tape and recording, the schema of `top --json`, and `later.md`: what is not built, and how it would fit |
 | `GUIDE.md` | The guide: from a profile to reading the two screens |
 
 ntspanmap is used from a checkout beside this one (`replace` in `go.mod`),
