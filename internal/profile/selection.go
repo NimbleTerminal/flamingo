@@ -132,6 +132,11 @@ func (w *Weights) Matched(m *Match) uint64 {
 	return matched
 }
 
+// Totals returns, for each StackID, the weight of everything whose stack
+// begins with that stack's frames: its own, and that of every stack below
+// it. It is the total of the stack's node in Merged.
+func (w *Weights) Totals(p *Profile) []uint64 { return w.totals(p) }
+
 // totals returns, for each StackID, the time in which the stack began with
 // that node's frames: the node's own time and that of every stack below it.
 func (w *Weights) totals(p *Profile) []uint64 {

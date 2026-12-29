@@ -29,6 +29,10 @@ type Node struct {
 	// Children are the nodes below it: the heaviest first, and of those
 	// as heavy the first by its function's name.
 	Children []NodeID
+	// Stack is the profile's stack that a node of Merged is, and NoStack
+	// for its root and for the nodes of every other tree, which are of
+	// many stacks.
+	Stack StackID
 }
 
 // Tree is stacks merged by function: time added up over every stack that
@@ -51,7 +55,7 @@ func (t *Tree) Total() uint64 { return t.Nodes[0].Total }
 // that have time.
 func Merged(p *Profile, w *Weights) *Tree {
 	totals := w.totals(p)
-	t := &Tree{Nodes: []Node{{Func: NoFunc, Parent: NoNode, Depth: -1, Self: w.NoStack, Total: w.Total}}}
+	t := &Tree{Nodes: []Node{{Func: NoFunc, Parent: NoNode, Depth: -1, Self: w.NoStack, Total: w.Total, Stack: NoStack}}}
 	nodes := make([]NodeID, len(p.Stacks))
 	for s, n := range p.Stacks {
 		nodes[s] = NoNode
@@ -62,7 +66,7 @@ func Merged(p *Profile, w *Weights) *Tree {
 		if n.Parent != NoStack {
 			parent = nodes[n.Parent] // which has the time of s, and so a node
 		}
-		nodes[s] = t.add(Node{Func: n.Func, Parent: parent, Depth: n.Depth, Self: w.Self[s], Total: totals[s]})
+		nodes[s] = t.add(Node{Func: n.Func, Parent: parent, Depth: n.Depth, Self: w.Self[s], Total: totals[s], Stack: StackID(s)})
 	}
 	t.sortChildren(p)
 	return t
@@ -74,7 +78,7 @@ func Merged(p *Profile, w *Weights) *Tree {
 // function was the first of the stack, and the root's the time with no
 // stack. Its total is Merged's.
 func Inverted(p *Profile, w *Weights) *Tree {
-	t := &Tree{Nodes: []Node{{Func: NoFunc, Parent: NoNode, Depth: -1, Self: w.NoStack, Total: w.Total}}}
+	t := &Tree{Nodes: []Node{{Func: NoFunc, Parent: NoNode, Depth: -1, Self: w.NoStack, Total: w.Total, Stack: NoStack}}}
 	children := map[childKey]NodeID{}
 	for s, self := range w.Self {
 		if self == 0 {
@@ -99,7 +103,7 @@ func Inverted(p *Profile, w *Weights) *Tree {
 // stretch once: Functions' total for f.
 func Callees(p *Profile, w *Weights, f FuncID) *Tree {
 	totals := w.totals(p)
-	t := &Tree{Nodes: []Node{{Func: f, Parent: NoNode}}}
+	t := &Tree{Nodes: []Node{{Func: f, Parent: NoNode, Stack: NoStack}}}
 	children := map[childKey]NodeID{}
 	nodes := make([]NodeID, len(p.Stacks))
 	for s, n := range p.Stacks {
@@ -137,7 +141,7 @@ func Callees(p *Profile, w *Weights, f FuncID) *Tree {
 // function was the first of the stack. The root's total is Callees'.
 func Callers(p *Profile, w *Weights, f FuncID) *Tree {
 	totals := w.totals(p)
-	t := &Tree{Nodes: []Node{{Func: f, Parent: NoNode}}}
+	t := &Tree{Nodes: []Node{{Func: f, Parent: NoNode, Stack: NoStack}}}
 	children := map[childKey]NodeID{}
 	below := make([]bool, len(p.Stacks)) // an f is on the stack, at the node or above it
 	for s, n := range p.Stacks {
@@ -180,7 +184,7 @@ func (t *Tree) child(children map[childKey]NodeID, parent NodeID, f FuncID) Node
 	if id, ok := children[key]; ok {
 		return id
 	}
-	id := t.add(Node{Func: f, Parent: parent, Depth: t.Nodes[parent].Depth + 1})
+	id := t.add(Node{Func: f, Parent: parent, Depth: t.Nodes[parent].Depth + 1, Stack: NoStack})
 	children[key] = id
 	return id
 }

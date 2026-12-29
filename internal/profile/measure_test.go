@@ -95,3 +95,62 @@ func TestCleanName(t *testing.T) {
 		}
 	}
 }
+
+// Two profiles made one keep each side's weights, stack for stack, and a
+// function or a stack that both have is one.
+func TestCompareMakesOneProfileOfTwo(t *testing.T) {
+	p, runs := mergeProfile()
+	before := Side{P: p, W: Weigh(p, runs, Everything(), Filter{}), Name: "before", Unit: "nanoseconds"}
+	// After: another profile, of some of the same stacks and one of its own.
+	q := &Profile{Interval: 1, Funcs: []Func{{Name: "main.fresh"}, {Name: "main.work"}, {Name: "main.main"}}}
+	root := q.Intern(NoStack, 2)
+	work, fresh := q.Intern(root, 1), q.Intern(root, 0)
+	self := make([]uint64, len(q.Stacks))
+	self[work], self[fresh] = 30, 10
+	after := Side{P: q, W: (Measure{Self: self, NoStack: 2}).Weights(), Name: "after", Unit: "count"}
+
+	c := Compare(before, after)
+	if c.Timed() || len(c.Measures) != 2 || c.Shown != 1 || c.Measures[0].Name != "before" || c.Measures[1].Unit != "count" {
+		t.Fatalf("the two as one: timed %v, measures %+v, shown %d", c.Timed(), c.Measures, c.Shown)
+	}
+	// Before has five functions on its stacks and one that is on none.
+	if len(c.Funcs) != 6 || len(c.Stacks) != len(p.Stacks)+1 {
+		t.Errorf("%d functions and %d stacks, want 6 and %d: before's that are on a stack, and main.fresh and its stack", len(c.Funcs), len(c.Stacks), len(p.Stacks)+1)
+	}
+	for _, m := range c.Measures {
+		if len(m.Self) != len(c.Stacks) {
+			t.Fatalf("the measure %s has %d weights for %d stacks", m.Name, len(m.Self), len(c.Stacks))
+		}
+	}
+	// Each side's tree is the tree it had.
+	if got, want := dump(c, Merged(c, c.Measures[0].Weights())), dump(p, Merged(p, before.W)); !reflect.DeepEqual(got, want) {
+		t.Errorf("before, in the one profile:\n%v\nwant\n%v", got, want)
+	}
+	sameLines(t, "after, in the one profile", dump(c, Merged(c, c.Measures[1].Weights())), `
+(all) 0 0
+  main.main 0 0
+    main.work 0 0
+    main.fresh 0 0
+`)
+	if w := c.Measures[1].Weights(); w.Total != 42 || w.NoStack != 2 {
+		t.Errorf("after adds up to %d, %d of it with no stack; want 42 and 2", w.Total, w.NoStack)
+	}
+	// The same stack of the two sides is one stack: main>work.
+	bt, at := c.Measures[0].Weights().Totals(c), c.Measures[1].Weights().Totals(c)
+	both := 0
+	for s := range c.Stacks {
+		if bt[s] > 0 && at[s] > 0 {
+			both++
+		}
+	}
+	if both != 2 {
+		t.Errorf("%d stacks have weight on both sides, want main and main>work", both)
+	}
+	// And a node of the merged tree names its stack.
+	tree := Merged(c, c.Measures[1].Weights())
+	for n, node := range tree.Nodes {
+		if (n == 0) != (node.Stack == NoStack) || (n > 0 && at[node.Stack] != node.Total) {
+			t.Errorf("node %d, %+v, is of stack %d, whose total is not its own", n, node, node.Stack)
+		}
+	}
+}
