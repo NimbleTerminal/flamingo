@@ -261,3 +261,67 @@ func TestDraggedMovesTheWindowByAShareOfItself(t *testing.T) {
 		t.Errorf("dragged right at the top of x: from top-%d, want top-3400", top-got.X0)
 	}
 }
+
+// Reveal moves a window, its length kept, only when it shows none of a
+// stretch: then the stretch is in its middle, or for a stretch longer than
+// the window, starts where the window does.
+func TestRevealMovesTheWindowOnlyWhenTheStretchIsOffScreen(t *testing.T) {
+	w := testWhole().Zoom(true).Zoom(true) // 4e9 for 2e9, of 1e9 to 9e9
+	if w.X0 != 4e9 || w.Span != 2e9 {
+		t.Fatalf("the window is %+v", w)
+	}
+	for _, tc := range []struct {
+		name   string
+		x0, x1 uint64
+		want   uint64 // the window's start
+	}{
+		{"inside", 45e8, 46e8, 4e9},
+		{"over the left edge", 3e9, 41e8, 4e9},
+		{"over the right edge", 59e8, 8e9, 4e9},
+		{"around the window", 2e9, 8e9, 4e9},
+		{"later, and short", 7e9, 72e8, 61e8}, // its middle, 7.1e9, in the window's
+		{"earlier, and short", 2e9, 22e8, 11e8},
+		{"later, and long", 6e9, 9e9, 6e9},
+		{"earlier, and long", 1e9, 4e9, 1e9},
+		{"ending where the window starts", 3e9, 4e9, 25e8},
+		{"at the profile's start", 1e9, 1e9 + 2, 1e9},
+		{"at the profile's end", 9e9 - 2, 9e9, 7e9},
+		{"nothing, taken as its start", 8e9, 8e9, 7e9},
+	} {
+		got := w.Reveal(tc.x0, tc.x1)
+		if got.X0 != tc.want || got.Span != w.Span || got.FileX0 != w.FileX0 || got.FileX1 != w.FileX1 {
+			t.Errorf("%s: Reveal(%d, %d) = %+v, want it to start at %d with the same length", tc.name, tc.x0, tc.x1, got, tc.want)
+		}
+	}
+}
+
+// Col is the terminal cell that shows an x, the one CellRect gives that x.
+func TestColIsTheCellThatShowsAnX(t *testing.T) {
+	for _, size := range []struct{ cells, pixels image.Point }{
+		{image.Pt(80, 10), image.Pt(80, 20)},     // glyphs: a pixel to a cell
+		{image.Pt(131, 36), image.Pt(1310, 720)}, // a picture
+		{image.Pt(37, 5), image.Pt(301, 95)},     // pixels that do not divide
+	} {
+		w := Whole(1_000, 1_000_000)
+		v, err := Rows(w, 0, size.cells, size.pixels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		end := v.X0 + uint64(v.W)*v.CellWidth
+		for _, x := range []uint64{v.X0, v.X0 + 1, v.X0 + v.CellWidth, 500_000, end - 1} {
+			col, ok := Col(v, x, size.cells, size.pixels)
+			if !ok {
+				t.Errorf("%v: no cell shows x %d of the view [%d, %d)", size, x, v.X0, end)
+				continue
+			}
+			if x0, x1, _, _ := CellRect(v, col, 0, size.cells, size.pixels); x < x0 || x >= x1 {
+				t.Errorf("%v: Col(%d) = %d, which shows [%d, %d)", size, x, col, x0, x1)
+			}
+		}
+		for _, x := range []uint64{0, v.X0 - 1, end, end + 5, math.MaxUint64} {
+			if col, ok := Col(v, x, size.cells, size.pixels); ok {
+				t.Errorf("%v: Col(%d) = %d for an x outside the view [%d, %d)", size, x, col, v.X0, end)
+			}
+		}
+	}
+}

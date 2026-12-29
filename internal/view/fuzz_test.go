@@ -27,8 +27,20 @@ func fuzzOctaves(n uint8) float64 {
 	return []float64{1e-300, 1e-12, 31.5, 64, 1000, math.Inf(1), math.Inf(-1), math.NaN(), -1}[int(n-200)%9]
 }
 
+// fuzzStretch is a stretch of a profile for a fuzz target to reveal: it
+// starts by/255 of the way through, and is from nothing to longer than any
+// window.
+func fuzzStretch(fileX0, fileLen uint64, by uint8) (x0, x1 uint64) {
+	x0 = fileX0 + (fileLen-1)/255*uint64(by)
+	length := []uint64{0, 1, fileLen / 16, fileLen}[by%4]
+	if x1 = x0 + length; x1 < x0 {
+		x1 = math.MaxUint64
+	}
+	return x0, x1
+}
+
 // FuzzWindow moves a window about a profile with any run of the program's
-// zooms, pans and drags, for a profile anywhere on the x axis and of any
+// zooms, pans, drags and reveals, for a profile anywhere on the x axis and of any
 // length. After every step the window is at least one unit of x and inside
 // the profile; a zoom in shows less and a zoom out more, while there is less
 // or more to show; a pan or a drag keeps the length and goes the way it was
@@ -39,7 +51,7 @@ func fuzzOctaves(n uint8) float64 {
 //
 // A step is two bytes of ops: what to do, and by how much.
 func FuzzWindow(f *testing.F) {
-	steps := []byte{0, 0, 0, 0, 4, 1, 4, 1, 1, 0, 2, 21, 2, 64, 3, 21, 5, 10, 5, 246, 4, 255, 6, 0, 6, 1, 2, 205, 3, 205, 2, 207, 3, 200, 2, 0,
+	steps := []byte{7, 255, 0, 0, 0, 0, 7, 0, 7, 129, 7, 3, 4, 1, 4, 1, 1, 0, 2, 21, 2, 64, 3, 21, 5, 10, 5, 246, 4, 255, 6, 0, 6, 1, 2, 205, 3, 205, 2, 207, 3, 200, 2, 0,
 		1, 0, 0, 0, 2, 200, 2, 201, 3, 201, 3, 200, 2, 1, 3, 1, 5, 1, 5, 255, 4, 1, 4, 0}
 	f.Add(uint64(0), uint64(2_024_000_000), int64(0), uint8(131), uint8(36), uint8(10), uint8(19), steps)
 	f.Add(uint64(0), uint64(math.MaxUint64), int64(math.MinInt64+400), uint8(200), uint8(60), uint8(1), uint8(2), steps)
@@ -56,7 +68,7 @@ func FuzzWindow(f *testing.F) {
 		for i := 0; i+1 < len(ops) && i < 256; i += 2 {
 			was, by := w, ops[i+1]
 			var did string
-			switch ops[i] % 7 {
+			switch ops[i] % 8 {
 			case 0:
 				did, w = "zoom in", w.Zoom(true)
 			case 1:
@@ -71,6 +83,9 @@ func FuzzWindow(f *testing.F) {
 				did, w = "drag", w.Dragged(int(int8(by)), cols)
 			case 6:
 				did, w = "drag far", w.Dragged([]int{math.MinInt, math.MaxInt, -1 << 40, 1 << 40}[by%4], cols)
+			case 7:
+				x0, x1 := fuzzStretch(fileX0, fileLen, by)
+				did, w = "reveal", w.Reveal(x0, x1)
 			}
 			fail := func(why string) {
 				t.Helper()
@@ -83,7 +98,7 @@ func FuzzWindow(f *testing.F) {
 				fail("the window is not a part of the profile")
 			}
 			moved, zoomed := by != 0, fuzzOctaves(by) > 0
-			switch ops[i] % 7 {
+			switch ops[i] % 8 {
 			case 0:
 				if w.Span != max(was.Span/2, 1) {
 					fail("want half the length, or one unit")
@@ -109,14 +124,20 @@ func FuzzWindow(f *testing.F) {
 					fail("want a move, short of the profile's end")
 				}
 			case 5, 6:
-				later := ops[i]%7 == 5 && int8(by) < 0 || ops[i]%7 == 6 && by%2 == 0
+				later := ops[i]%8 == 5 && int8(by) < 0 || ops[i]%8 == 6 && by%2 == 0
 				switch {
-				case ops[i]%7 == 5 && !moved:
+				case ops[i]%8 == 5 && !moved:
 					if w != was {
 						fail("want no change for a drag of no cells")
 					}
 				case w.Span != was.Span || later && w.X0 < was.X0 || !later && w.X0 > was.X0:
 					fail("want the same length, later for a drag to the left and earlier for one to the right")
+				}
+			case 7:
+				x0, x1 := fuzzStretch(fileX0, fileLen, by)
+				shows := func(w Window) bool { return x0 >= w.X0 && x0-w.X0 < w.Span || x0 < w.X0 && x1 > w.X0 }
+				if w.Span != was.Span || !shows(w) || shows(was) && w != was {
+					fail("want the same length, some of the stretch shown, and no move where some was")
 				}
 			}
 		}
@@ -233,7 +254,7 @@ func FuzzLabels(f *testing.F) {
 }
 
 // FuzzFitted cuts any text to any width: what comes back is that many cells,
-// one line, and starts with the padding.
+// one line, and starts with the padding, or with the selection's mark.
 func FuzzFitted(f *testing.F) {
 	for _, s := range []string{"main.work", "", "printer.(*printer).expr", "世界.函数", "a\nb", "tab\there", "\x1b[2Jclear", "e\u0301\u0301", "👩‍👩‍👧‍👦.family"} {
 		f.Add(s, uint8(8))
@@ -243,12 +264,14 @@ func FuzzFitted(f *testing.F) {
 		if width == 0 {
 			t.Skip() // Compose draws no label of no cells
 		}
-		got := fitted(s, int(width))
-		if w := ansi.StringWidthWc(got); w != int(width) {
-			t.Fatalf("fitted(%q, %d) = %q, which is %d cells", s, width, got, w)
-		}
-		if !strings.HasPrefix(got, " ") || strings.ContainsAny(got, "\n\r\x1b") {
-			t.Fatalf("fitted(%q, %d) = %q, want one line that starts with a space", s, width, got)
+		for _, lead := range []string{" ", SelectedMark} {
+			got := fitted(s, int(width), lead)
+			if w := ansi.StringWidthWc(got); w != int(width) {
+				t.Fatalf("fitted(%q, %d, %q) = %q, which is %d cells", s, width, lead, got, w)
+			}
+			if !strings.HasPrefix(got, lead) || strings.ContainsAny(got, "\n\r\x1b") {
+				t.Fatalf("fitted(%q, %d, %q) = %q, want one line that starts with the padding or the mark", s, width, lead, got)
+			}
 		}
 	})
 }

@@ -135,3 +135,33 @@ func TestComposeFitsATextToItsRun(t *testing.T) {
 		t.Errorf("a label outside the picture changed cell 0,0: %+v", buf.CellAt(0, 0))
 	}
 }
+
+// A selected text has the marker in its first cell, where another has a
+// space, and is bold.
+func TestComposeMarksASelectedText(t *testing.T) {
+	cells := image.Pt(20, 2)
+	pic := kittyPicture(t, cells.X, cells.Y)
+	buf := compose(pic, cells, []Text{
+		{Label: Label{Row: 0, Col: 2, Width: 8}, S: "main.work", Selected: true},
+		{Label: Label{Row: 1, Col: 2, Width: 8}, S: "main.work"},
+		{Label: Label{Row: 1, Col: 12, Width: 1}, S: "main.work", Selected: true},
+	})
+	read := func(row, col, width int) (s string, bold bool) {
+		bold = true
+		for x := col; x < col+width; x++ {
+			c := buf.CellAt(x, row)
+			s += c.Content
+			bold = bold && c.Style.Attrs&uv.AttrBold != 0
+		}
+		return s, bold
+	}
+	if got, bold := read(0, 2, 8); got != SelectedMark+"main.w…" || !bold {
+		t.Errorf("the selected text is %q, bold %v; want %q in bold", got, bold, SelectedMark+"main.w…")
+	}
+	if got, bold := read(1, 2, 8); got != " main.w…" || bold {
+		t.Errorf("the other text is %q, bold %v; want it as it was", got, bold)
+	}
+	if got, _ := read(1, 12, 1); got != SelectedMark {
+		t.Errorf("a selected text of one cell is %q, want the marker", got)
+	}
+}

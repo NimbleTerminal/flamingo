@@ -12,6 +12,7 @@ import (
 	"image"
 	"math"
 	"math/bits"
+	"sort"
 
 	"nimbleterminal.dev/ntspanmap"
 	"nimbleterminal.dev/ntspanmap/colorref"
@@ -124,6 +125,31 @@ func (w Window) Dragged(cells, cols int) Window {
 	return w.startingAt(w.X0 + min(shift, w.FileX1-w.Span-w.X0))
 }
 
+// Reveal returns the window moved, its length kept, so that it shows some of
+// [x0, x1): the window as it is where it shows some already, and otherwise
+// with the stretch in its middle, or, for a stretch at least as long as the
+// window, starting where the stretch does. A stretch of nothing is taken as
+// its start.
+func (w Window) Reveal(x0, x1 uint64) Window {
+	if x1 <= x0 {
+		x1 = x0 + 1
+		if x1 < x0 {
+			x1 = math.MaxUint64
+		}
+	}
+	if x0 < w.X0+w.Span && x1 > w.X0 {
+		return w
+	}
+	if x1-x0 >= w.Span {
+		return w.startingAt(x0)
+	}
+	mid := x0 + (x1-x0)/2
+	if half := w.Span / 2; mid > w.FileX0 && mid-w.FileX0 > half {
+		return w.startingAt(mid - half)
+	}
+	return w.startingAt(w.FileX0)
+}
+
 // startingAt moves the window to start at x0, or as near as the profile allows.
 // The window is never longer than the profile, so the latest start is no
 // earlier than the profile's.
@@ -165,4 +191,25 @@ func CellRect(v ntspanmap.View, cellX, cellY int, cells, pixels image.Point) (x0
 	y0 = int64(uint64(v.Y0) + uint64(rowLo)*uint64(v.RowHeight))
 	y1 = int64(uint64(v.Y0) + uint64(rowHi+1)*uint64(v.RowHeight) - 1)
 	return x0, x1, y0, y1
+}
+
+// Col returns the terminal cell, by its column, that shows x in a picture of
+// view v, of pixels pixels shown in cells terminal cells: the first whose
+// CellRect holds x. There is none for an x outside the view.
+func Col(v ntspanmap.View, x uint64, cells, pixels image.Point) (int, bool) {
+	if cells.X < 1 || cells.Y < 1 || pixels.X < 1 || pixels.Y < 1 || v.W < 1 || v.H < 1 || x < v.X0 {
+		return 0, false
+	}
+	// A cell's x only grows with its column.
+	col := sort.Search(cells.X, func(c int) bool {
+		_, x1, _, _ := CellRect(v, c, 0, cells, pixels)
+		return x1 > x
+	})
+	if col == cells.X {
+		return 0, false
+	}
+	if x0, _, _, _ := CellRect(v, col, 0, cells, pixels); x < x0 {
+		return 0, false
+	}
+	return col, true
 }

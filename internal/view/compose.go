@@ -19,7 +19,14 @@ type Text struct {
 	Label
 	S      string
 	Fg, Bg color.Color
+	// Selected marks the text as the selection's: it is bold, and its
+	// first cell holds SelectedMark where another text's holds a space.
+	Selected bool
 }
+
+// SelectedMark is what the first cell of a selected text holds. It is one
+// cell wide.
+const SelectedMark = "▸"
 
 // Compose returns the picture's cells with each text written over its run,
 // as cells.Y lines. A picture in a terminal is a grid of cells that each
@@ -41,8 +48,11 @@ func compose(pic *ntpicture.Picture, cells image.Point, texts []Text) uv.ScreenB
 			continue
 		}
 		area := uv.Rect(col, t.Row, width, 1)
-		uv.NewStyledString(fitted(t.S, width)).Draw(&buf, area)
-		style := uv.Style{Fg: t.Fg, Bg: t.Bg}
+		lead, style := " ", uv.Style{Fg: t.Fg, Bg: t.Bg}
+		if t.Selected {
+			lead, style.Attrs = SelectedMark, uv.AttrBold
+		}
+		uv.NewStyledString(fitted(t.S, width, lead)).Draw(&buf, area)
 		for x := col; x < col+width; x++ {
 			c := buf.CellAt(x, t.Row)
 			if c == nil {
@@ -56,10 +66,10 @@ func compose(pic *ntpicture.Picture, cells image.Point, texts []Text) uv.ScreenB
 	return buf
 }
 
-// fitted returns s as exactly width cells of one line: a cell of padding, s
-// cut with an ellipsis where it is too long, and spaces after it. The widths
-// are the screen buffer's (wcwidth).
-func fitted(s string, width int) string {
+// fitted returns s as exactly width cells of one line: lead, which is one
+// cell of padding or of a mark, s cut with an ellipsis where it is too long,
+// and spaces after it. The widths are the screen buffer's (wcwidth).
+func fitted(s string, width int, lead string) string {
 	// A control character in a name must not reach the screen as one: a
 	// line break would end the label's line, and an escape be obeyed.
 	s = strings.Map(func(r rune) rune {
@@ -83,6 +93,6 @@ func fitted(s string, width int) string {
 			s = string(rs) + "…"
 		}
 	}
-	s = " " + s
+	s = lead + s
 	return s + strings.Repeat(" ", max(width-ansi.StringWidthWc(s), 0))
 }
