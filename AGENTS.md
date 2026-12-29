@@ -65,7 +65,7 @@ Project rules and architectural invariants for agents and humans working on
 | --- | --- |
 | `cmd/flamingo/` | The program: reads the file (`open_native.go`), or takes it from the page (`open_js.go`), and runs the model through booba |
 | `internal/ffprofile/` | The reader of Firefox Profiler JSON |
-| `internal/profile/` | The model, `Cover`, groups, flame boxes, overview bars, search. No GPU |
+| `internal/profile/` | The model, `Cover`, groups, flame boxes, overview bars, search, and a selection's time added up: `Weigh`, the merged tree and its inverse, the function table, callers and callees. No GPU |
 | `internal/view/` | The window of time, the GPU scene, `Rows`, `Labels`, `Compose`. `window.go` and `scene.go` are adapted from ntspanmap's example viewer |
 | `internal/ui/` | The Bubble Tea model: the two screens, the paint, the column sampler, the legend, the search line |
 | `internal/tools/slice/` | Cuts a scrubbed fixture out of a real capture |

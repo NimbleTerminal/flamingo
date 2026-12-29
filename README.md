@@ -116,7 +116,7 @@ is sent nowhere.
 | Part | What it does |
 | --- | --- |
 | `internal/ffprofile` | Reads the JSON into threads, functions, stacks and samples. Refuses what it does not know |
-| `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search. No GPU and no terminal |
+| `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search. Also a selection's time added up by stack, which no screen shows yet: a merged tree, a function table, callers and callees. No GPU and no terminal |
 | `internal/view` | The window of time, the GPU scene, a view with a row for each terminal row, and where names go over the picture |
 | `internal/ui` | The program: a Bubble Tea model with the two screens, the legend and the search |
 | `cmd/flamingo` | Reads the file, or in a browser takes it from the page, and runs the program |
@@ -150,9 +150,10 @@ through a change of screen, a late picture and a search.
 is no WebGPU.
 
 The fuzz targets read any bytes as a profile, make the pictures' data from
-any profile, move the window of time with any run of zooms and drags, lay
-names out over any boxes, and drive the whole program with any run of keys,
-mouse events, pastes and terminal sizes.
+any profile, add up any selection of any profile, move the window of time
+with any run of zooms, drags and reveals, lay names out over any boxes, and
+drive the whole program with any run of keys, mouse events, pastes and
+terminal sizes.
 
 `go run ./internal/tools/slice` cuts a small, scrubbed fixture out of a real
 capture.

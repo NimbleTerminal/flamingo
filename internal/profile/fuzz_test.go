@@ -231,3 +231,48 @@ func FuzzGroupName(f *testing.F) {
 		IsWaiting(name)
 	})
 }
+
+// FuzzMerge takes any selection of any profile, with and without waiting
+// and a focus: the weights are the time the runs cover of it, and the
+// merged tree, its inverse, its boxes, the function table and the callers
+// and callees of its functions all account for exactly that time
+// (checkMergeProperties). Nothing panics, whatever the range and whichever
+// threads.
+//
+// from and to are the ends of the range, in 65535ths of the profile's
+// length with a little before it and after, and threads is the set of
+// threads, a bit each, or with none set every thread.
+func FuzzMerge(f *testing.F) {
+	f.Add(uint32(1_000_000), []byte{0, 1, 6, 2, 13, 7, 22, 4, 255, 9}, []byte{0, 0, 1, 4, 0, 1, 4, 2, 3, 250, 0, 2, 255, 3, 0, 4, 0, 255, 4, 39, 5}, uint16(0), uint16(65535), uint8(0), "main")
+	f.Add(uint32(2_756_046), []byte{0, 6, 11, 16, 21, 26, 31, 36, 41, 46, 51, 56, 61, 66}, []byte{4, 30, 13, 4, 29, 13, 0, 0, 13, 254, 0, 13, 4, 0, 2}, uint16(9000), uint16(40000), uint8(1), "(*printer).")
+	f.Add(uint32(1), []byte{}, []byte{1, 1, 255, 1, 1, 255}, uint16(40000), uint16(9000), uint8(2), "[")
+	f.Add(uint32(math.MaxUint32), []byte{2, 2, 2, 7, 7}, []byte{249, 39, 0, 249, 39, 0, 254, 0, 1}, uint16(1), uint16(2), uint8(255), "  ")
+	// A function that calls itself, many deep.
+	f.Add(uint32(1000), []byte{1, 6, 11, 16, 21, 26, 31, 36, 3, 8}, []byte{4, 0, 7, 4, 0, 3, 4, 0, 9, 4, 0, 5, 255, 0, 0, 4, 3, 7}, uint16(100), uint16(60000), uint8(3), "printer")
+	f.Fuzz(func(t *testing.T, interval uint32, shape, samples []byte, from, to uint16, threads uint8, query string) {
+		p := fuzzProfile(interval, shape, samples)
+		runs := make([][]Run, len(p.Threads))
+		for i, th := range p.Threads {
+			runs[i] = Cover(th.Entries, p.Interval)
+		}
+		x0, x1 := extent(runs)
+		// From a 16th of the length before the profile to a 16th after.
+		unit := (x1-x0)/61439 + 1
+		at := func(n uint16) uint64 {
+			if before := 2048 * unit; x0+uint64(n)*unit > before {
+				return x0 + uint64(n)*unit - before
+			}
+			return 0
+		}
+		sel := Selection{Start: at(from), End: at(to)}
+		if threads != 0 {
+			sel.Threads = make([]bool, min(len(runs), 8))
+			for i := range sel.Threads {
+				sel.Threads[i] = threads>>i&1 == 1
+			}
+		}
+		checkMergeProperties(t, p, runs, sel, query)
+		checkMergeProperties(t, p, runs, Everything(), query)
+		checkOneThread(t, p, runs)
+	})
+}

@@ -206,12 +206,13 @@ tasks:
       - cmp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
 
   fuzz:
-    desc: 'Fuzz the reader, the model, the window, the labels, the sampler and the program itself, DURATION each (default 2s)'
+    desc: 'Fuzz the reader, the model, the merged views, the window, the labels, the sampler and the program itself, DURATION each (default 2s)'
     vars:
       DURATION: '{{default "2s" .DURATION}}'
       TARGETS: >-
         ./internal/ffprofile:FuzzRead
         ./internal/profile:FuzzPipeline
+        ./internal/profile:FuzzMerge
         ./internal/profile:FuzzCover
         ./internal/profile:FuzzGroupName
         ./internal/view:FuzzWindow
