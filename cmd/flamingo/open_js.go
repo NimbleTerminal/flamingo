@@ -26,8 +26,24 @@ var errNoProfile = errors.New("the page gave no profile: it sets flamingoProfile
 
 // open returns the profile the page left, and the name to show for it: the
 // page's, or the argument when the page gave none.
+//
+// To have two compared, the page leaves both, before and then after,
+//
+//	globalThis.flamingoProfiles = [{ name, bytes }, { name, bytes }]
+//
+// and names two on the command line: each call takes the next.
 func open(arg string) (io.ReadCloser, string, error) {
 	given := js.Global().Get("flamingoProfile")
+	if several := js.Global().Get("flamingoProfiles"); several.Type() == js.TypeObject && several.Get("length").Type() == js.TypeNumber && several.Length() > 0 {
+		given = several.Call("shift")
+		if several.Length() == 0 {
+			js.Global().Delete("flamingoProfiles")
+		}
+	} else {
+		// The program has its own copy once it has read it: the page's
+		// can go.
+		defer js.Global().Delete("flamingoProfile")
+	}
 	if given.Type() != js.TypeObject {
 		return nil, "", errNoProfile
 	}
@@ -41,8 +57,6 @@ func open(arg string) (io.ReadCloser, string, error) {
 	if n := given.Get("name"); n.Type() == js.TypeString && n.String() != "" {
 		name = n.String()
 	}
-	// The program has its own copy now: the page's can go.
-	js.Global().Delete("flamingoProfile")
 	return io.NopCloser(bytes.NewReader(buf)), name, nil
 }
 

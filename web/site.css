@@ -1,8 +1,9 @@
 :root { color-scheme: dark; font: 13px/1.5 system-ui, sans-serif; color: #e4e8ee; background: #11151c; --line: #303642; --quiet: #a9b5c5; --pink: #f29bb0; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 /* The page is the application: a bar, the viewer, and a line of status, in
    the window's height. Nothing scrolls but the panel. */
-body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 body.dropping .stage { outline: 2px dashed var(--pink); outline-offset: -6px; }
 a { color: inherit; text-underline-offset: 3px; }
 code, kbd { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -15,7 +16,14 @@ h1 { font-size: 13px; font-weight: 500; margin: 0 0 0 6px; color: var(--quiet); 
 .button:hover, .button[aria-current="page"], .button[aria-expanded="true"] { border-color: var(--pink); }
 .button.quiet { border-color: transparent; background: none; color: var(--quiet); }
 .button.primary { background: var(--pink); border-color: var(--pink); color: #11151c; font-weight: 600; }
-main { display: flex; min-height: 0; }
+/* The viewer's keys as buttons: each says its key, and presses it. */
+#drive { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 10px; border-bottom: 1px solid var(--line); }
+#drive[hidden] { display: none; }
+#drive button { font: inherit; font-size: 12px; padding: 1px 7px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--quiet); cursor: pointer; white-space: nowrap; }
+#drive button:hover { border-color: #333c4b; background: #1a202a; color: inherit; }
+#drive kbd { margin-left: 3px; font-size: 11px; }
+#drive .gap { width: 10px; }
+main { display: flex; flex: 1; min-height: 0; }
 .stage { position: relative; flex: 1; min-width: 0; background: #1e1e1e; padding: 6px; }
 #terminal { height: 100%; width: 100%; }
 #empty, #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 16px; }
@@ -34,6 +42,9 @@ main { display: flex; min-height: 0; }
 #panel[hidden] { display: none; }
 #panel h2 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--quiet); margin: 16px 0 6px; }
 #panel p { margin: 6px 0; }
+#module-form { display: flex; gap: 6px; }
+#module { flex: 1; min-width: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 2px 8px; border: 1px solid #333c4b; border-radius: 6px; background: #0d1117; color: inherit; }
+#module:focus { outline: none; border-color: var(--pink); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 dt { white-space: nowrap; }
 dd { margin: 0; color: var(--quiet); }
@@ -41,4 +52,4 @@ footer { display: flex; justify-content: space-between; gap: 16px; padding: 3px 
 #status { overflow: hidden; text-overflow: ellipsis; }
 #status[data-error] { color: #ffaaa1; }
 a:focus-visible, label:focus-visible, button:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-@media (max-width: 700px) { .button.quiet, footer .fine { display: none; } #panel { position: absolute; inset: 0 0 0 auto; width: min(360px, 92vw); background: #11151c; z-index: 1; } main { position: relative; } }
+@media (max-width: 700px) { .button.quiet, footer .fine, #drive kbd { display: none; } #panel { position: absolute; inset: 0 0 0 auto; width: min(360px, 92vw); background: #11151c; z-index: 1; } main { position: relative; } }

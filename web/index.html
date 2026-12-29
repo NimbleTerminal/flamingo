@@ -12,24 +12,49 @@
     <a class="brand" href="./" title="flamingo: a recorded profile, drawn on the GPU in a terminal">flamingo</a>
     <h1 id="title">no profile open</h1>
     <span class="grow"></span>
+    <button id="swap" class="button" type="button" title="Compare them the other way round: the second as before, the first as after" hidden>⇄</button>
     <label id="choose" class="button" tabindex="0" title="Open a profile from your disk. It is read in this tab and sent nowhere.">Open…<input id="file" type="file" hidden></label>
+    <label id="compare" class="button" tabindex="0" title="Choose two profiles to compare, by each function's share of its own profile. The first by name is before, the second after.">Compare…<input id="pair" type="file" multiple hidden></label>
     <a id="sample" class="button" href="?sample" title="Three threads of gofmt over 600 ms: a small slice of a real capture">Sample</a>
     <button id="keys" class="button" type="button" aria-controls="panel" aria-expanded="false" title="The keys, and what the page reads">Keys</button>
     <a class="button quiet" href="https://github.com/NimbleTerminal/flamingo">Source ↗</a>
   </header>
+  <nav id="drive" aria-label="The viewer's keys, as buttons" hidden>
+    <button type="button" data-keys="&#27;" title="Back: out of a zoom, to the screen before, and on the threads clear the range and then the search">Back <kbd>Esc</kbd></button>
+    <span class="gap"></span>
+    <button type="button" data-keys="f" title="The merged flame graph of the range and the marked threads">Graph <kbd>f</kbd></button>
+    <button type="button" data-keys="t" title="Their functions, as a table">Table <kbd>t</kbd></button>
+    <button type="button" data-keys="c" title="Callers and callees of the selected function">Callers <kbd>c</kbd></button>
+    <span class="gap"></span>
+    <button type="button" data-keys="/" title="Search by function name: type, then Enter">Search <kbd>/</kbd></button>
+    <button type="button" data-keys="n" title="The next match of the search">Next <kbd>n</kbd></button>
+    <button type="button" data-keys="w" title="Hide waiting, or count it">Waiting <kbd>w</kbd></button>
+    <button type="button" data-keys="g" title="Every group's colour">Colours <kbd>g</kbd></button>
+    <span class="gap"></span>
+    <button type="button" data-keys="+" title="Zoom in, in time">In <kbd>+</kbd></button>
+    <button type="button" data-keys="-" title="Zoom out">Out <kbd>−</kbd></button>
+    <button type="button" data-keys="0" title="The whole profile">All <kbd>0</kbd></button>
+    <span class="gap"></span>
+    <button type="button" data-keys="e" title="Save what is added up as folded stacks: a download">Save <kbd>e</kbd></button>
+    <button type="button" data-keys="?" title="The keys of the screen you are on, listed in the viewer">Keys here <kbd>?</kbd></button>
+  </nav>
   <main>
     <section class="stage" aria-label="The viewer">
       <div id="terminal"></div>
       <div id="empty">
         <h2>Drop a profile here</h2>
-        <p class="choices"><label class="button primary" for="file">Open a profile…</label><a class="button" href="?sample">Try the sample</a></p>
+        <p class="choices"><label class="button primary" for="file">Open a profile…</label><label class="button" for="pair">Compare two…</label><a class="button" href="?sample">Try the sample</a></p>
         <p class="fine">Firefox Profiler JSON, as Chronon writes with <code>--format gecko</code>; pprof, as Go writes; or folded stacks. Gzipped or not.</p>
         <p class="fine">It is read in this tab and sent nowhere.</p>
       </div>
       <div id="loading"><label for="loading-bar">Downloading the viewer</label><progress id="loading-bar"></progress><span id="loading-percent"></span></div>
     </section>
     <aside id="panel" aria-label="Keys and about" hidden>
-      <p class="fine">In the viewer, <kbd>?</kbd> lists the keys of the screen you are on. Click the viewer first, so that it has the keyboard.</p>
+      <h2>Your module</h2>
+      <form id="module-form"><input id="module" type="text" spellcheck="false" autocomplete="off" placeholder="github.com/you/app" aria-label="Your Go module's path"><button class="button" type="submit">Apply</button></form>
+      <p class="fine">Everything outside this Go module is dimmed, on every screen; <kbd>m</kbd> in the viewer shows it again. It is kept in this browser.</p>
+      <h2>Keys</h2>
+      <p class="fine">The buttons above the viewer press these for you. In the viewer, <kbd>?</kbd> lists the keys of the screen you are on. Click the viewer first, so that it has the keyboard.</p>
       <h2>Everywhere</h2>
       <dl>
         <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>select: a thread, a box, a row</dd>
@@ -54,8 +79,10 @@
         <dt><kbd>f</kbd></dt><dd>the merged flame graph; <kbd>Enter</kbd> zooms into a box, <kbd>i</kbd> inverts</dd>
         <dt><kbd>t</kbd></dt><dd>the functions, as a table; <kbd>s</kbd> orders it</dd>
         <dt><kbd>c</kbd></dt><dd>callers and callees of the selected function</dd>
-        <dt><kbd>v</kbd></dt><dd>a pprof profile's next sample type</dd>
+        <dt><kbd>v</kbd></dt><dd>a pprof profile's next sample type; of two profiles compared, the other side</dd>
       </dl>
+      <h2>Two profiles</h2>
+      <p>Compare… takes two files, and so does dropping two on the page. They are compared by each function's share of its own profile, not by time: the graph is of one side, coloured by the change.</p>
       <h2>What it reads</h2>
       <p>Firefox Profiler JSON, which has times and so every screen; pprof and folded stacks, which say how much and not when, and have the adding up. Gzipped or not: which it is is told from the file's bytes.</p>
       <p id="needs">The picture is drawn with WebGPU in this tab: it needs a browser that has it (a current Chrome, Edge or Safari), on HTTPS or localhost.</p>

@@ -73,3 +73,35 @@ func TestFailedTellsThePage(t *testing.T) {
 	js.Global().Delete("flamingoFailed")
 	failed(errors.New("nobody is listening")) // and does not panic
 }
+
+// Two profiles left for the program, to be compared, are taken in order,
+// and the page's copies let go.
+func TestOpenTakesTwoProfilesInOrder(t *testing.T) {
+	js.Global().Delete("flamingoProfile")
+	list := js.Global().Get("Array").New()
+	for _, name := range []string{"before.folded", "after.folded"} {
+		data := js.Global().Get("Uint8Array").New(len(name))
+		js.CopyBytesToJS(data, []byte(name))
+		entry := js.Global().Get("Object").New()
+		entry.Set("name", name)
+		entry.Set("bytes", data)
+		list.Call("push", entry)
+	}
+	js.Global().Set("flamingoProfiles", list)
+	for _, want := range []string{"before.folded", "after.folded"} {
+		r, name, err := open("argument")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(r)
+		if name != want || string(got) != want {
+			t.Errorf("open gave %q holding %q, want %q", name, got, want)
+		}
+	}
+	if left := js.Global().Get("flamingoProfiles"); !left.IsUndefined() {
+		t.Error("the page's two profiles are still there after both were taken")
+	}
+	if _, _, err := open("argument"); err == nil {
+		t.Error("a third profile was opened")
+	}
+}

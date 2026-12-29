@@ -139,7 +139,9 @@ and its group. The rows and the time on screen follow the selection. The
 [guide](./GUIDE.md) goes through each screen.
 
 In a browser the page opens a profile of any of the three formats that you
-choose from your disk, or drop on it, or the sample. The file is read in the tab and handed to the program; it
+choose from your disk, or drop on it, or the sample; two files are
+compared. Buttons above the viewer press its keys, and a panel has the keys
+and a field for your module. The file is read in the tab and handed to the program; it
 is sent nowhere.
 
 ## How it works
@@ -216,8 +218,6 @@ capture.
 - **Two profiles are compared whole.** There is no range or thread to pick
   of either on screen, and the changes are in fixed steps of colour, at 0.2,
   1 and 5 points of share.
-- **`--module` is the terminal's.** The browser page has no way to name a
-  module yet.
 - **Python's states are words, not pictures.** Whether a thread held the
   GIL or waited for it, and when the collector ran, are read from Chronon's
   markers and said on the line under the title; nothing is drawn of them.

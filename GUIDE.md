@@ -432,14 +432,34 @@ WebGPU: <https://nimbleterminal.github.io/flamingo/>, or from a checkout,
 task serve-wasm-site    # http://127.0.0.1:8000/
 ```
 
-Choose a profile from your disk, drop one on the page, or open the sample.
-The page reads the file in the tab and hands its bytes to the program
+The page is the program and little else: a bar, the viewer in the rest of
+the window, and a line of status.
+
+- **Open…** takes a profile from your disk, and so does dropping one on the
+  page. **Sample** opens the one that comes with it.
+- **Compare…** takes two files, as does dropping two: the two-profile view
+  of [section 15](#15-two-profiles-compared). The first is before and the
+  second after, in the order the browser gives them, which is by name; `⇄`
+  in the bar compares them the other way round.
+- **The row of buttons** above the viewer presses the viewer's keys: Graph
+  is `f`, Table is `t`, and so on, each with its key written on it. They do
+  what the key does on the screen you are on, and no more: the page does not
+  know which screen that is.
+- **Keys** opens a panel beside the viewer with the keys, by screen, what
+  the page reads, and a field for **your module**: the path of a Go module,
+  outside which everything is dimmed, as `--module` does in a terminal. It
+  is kept in this browser, and `m` in the viewer shows everything again.
+
+The page reads a file in the tab and hands its bytes to the program
 (`cmd/flamingo/open_js.go`). Nothing is uploaded: the page is static files,
-and there is no server to send a profile to.
+and there is no server to send a profile to. The viewer shows what it is
+given for as long as it runs, so opening something else while a profile is
+open loads the page again: what was chosen is kept in the browser's own
+storage for the moment that takes.
 
 It needs a browser with WebGPU (a current Chrome, Edge or Safari), on HTTPS
 or localhost. Without one the terminal still starts, and says there is no
-GPU. To open another profile, load the page again.
+GPU.
 
 ## 14. Without a screen: `top`, `folded`, and writing a file
 

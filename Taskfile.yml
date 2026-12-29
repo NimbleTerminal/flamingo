@@ -187,6 +187,7 @@ tasks:
       - node scripts/smoke-site.mjs
       - node scripts/smoke-site.mjs --bad
       - node scripts/smoke-site.mjs --folded
+      - node scripts/smoke-site.mjs --compare
 
   serve-wasm-site:
     desc: Build and serve the browser page at http://127.0.0.1:8000/ (this machine only)

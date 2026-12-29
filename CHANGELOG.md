@@ -87,6 +87,10 @@
   not measure, and keeps `waiting (by name)`. The line under the title also
   says when a Python thread held the GIL or waited for it, and when the
   collector ran. `<stack truncated>` has a group of its own.
+- The browser page is the program and little else: a bar, the viewer in the
+  window's height, the keys in a panel. A row of buttons presses the
+  viewer's keys, two files chosen or dropped are compared, and a field
+  names your module, as `--module` does in a terminal.
 - `flamingo before after` shows the two compared: the merged graph of one
   side, `v` for the other, with each box in the colour of how its share
   changed, in steps that are the legend's; and the table with the changes,

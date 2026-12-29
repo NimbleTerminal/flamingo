@@ -7,6 +7,7 @@
 //	node scripts/smoke-site.mjs            the sample
 //	node scripts/smoke-site.mjs --bad      a file that is no profile
 //	node scripts/smoke-site.mjs --folded   folded stacks, which have no times
+//	node scripts/smoke-site.mjs --compare  two profiles, compared
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
@@ -14,6 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const bad = process.argv.includes('--bad');
 const folded = process.argv.includes('--folded');
+const compare = process.argv.includes('--compare');
 vm.runInThisContext(await readFile('web/wasm_exec.js', 'utf8'));
 const go = new Go();
 let exitCode;
@@ -25,6 +27,16 @@ const bytes = bad ? new TextEncoder().encode('{"not": "a profile"}')
   : new Uint8Array(await readFile('web/demos/sample.json'));
 globalThis.flamingoProfile = { name: bad ? 'notes.json' : folded ? 'stacks.folded' : 'sample.json', bytes };
 go.argv = ['flamingo', 'argument'];
+if (compare) {
+  // Two are left as a list, and named on the command line.
+  const stacks = text => new TextEncoder().encode(text);
+  delete globalThis.flamingoProfile;
+  globalThis.flamingoProfiles = [
+    { name: 'before.folded', bytes: stacks('main;work 50\nmain;parse 50\n') },
+    { name: 'after.folded', bytes: stacks('main;work 150\nmain;parse 50\n') },
+  ];
+  go.argv = ['flamingo', 'before', 'after'];
+}
 const { instance } = await WebAssembly.instantiate(await readFile('web/demos/flamingo.wasm'), go.importObject);
 const timeout = setTimeout(() => { console.error('timed out'); process.exit(1); }, 20000);
 const running = go.run(instance);
@@ -37,7 +49,7 @@ try {
   } else {
     for (let n = 0; typeof globalThis.bubbletea_read !== 'function' && n < 100; n++) await delay(20);
     assert.equal(typeof globalThis.bubbletea_read, 'function', 'booba bridge installed');
-    assert.equal(globalThis.flamingoProfile, undefined, 'the program took the profile and let the page\'s copy go');
+    if (!compare) assert.equal(globalThis.flamingoProfile, undefined, 'the program took the profile and let the page\'s copy go');
     bubbletea_resize(140, 30);
     let output = '';
     const until = async test => {
@@ -48,6 +60,18 @@ try {
       return test();
     };
     assert.ok(await until(() => output.includes('q quit')), 'the screen is drawn, down to the keys');
+    if (compare) {
+      assert.equal(globalThis.flamingoProfiles, undefined, 'the program took both profiles and let the page\'s copies go');
+      assert.ok(output.includes('two profiles'), 'two profiles open as a comparison');
+      assert.ok(output.includes('after.folded') && output.includes('before.folded'), 'both are named');
+      assert.ok(output.includes('by share'), 'and the screen says it is shares that are compared');
+      bubbletea_write('q');
+      await Promise.race([running, delay(5000)]);
+      assert.equal(exitCode, 0, 'q quits cleanly');
+      console.log('two profiles: taken in order, opened as a comparison, and quit.');
+      clearTimeout(timeout);
+      process.exit(0);
+    }
     if (folded) {
       // The format is told from the bytes, and a profile with no times
       // opens on the merged graph and says why.
