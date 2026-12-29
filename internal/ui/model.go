@@ -72,6 +72,29 @@ type place struct {
 	boxes  []profile.Box
 	selBox int
 	selX   uint64
+	// content names the boxes: a picture of other boxes is not this
+	// screen's.
+	content uint64
+
+	// A merged screen: what it is of, and how many times that had been
+	// added up when the screen was made from it. extent is all of what a
+	// merged picture has across, in the units of its time.
+	of     *merged
+	made   int
+	extent view.Window
+	// boxSelf is each box's own time, or noSelf, on a merged picture.
+	boxSelf []uint64
+	// The merged graph: the windows that Esc zooms back out to, and
+	// whether it is inverted.
+	zooms    []view.Window
+	inverted bool
+	// A function's callers and callees: the function, and its row.
+	fn  profile.FuncID
+	mid int32
+	// The table: its rows, the selected one, and their order.
+	funcs  []profile.FuncWeight
+	row    int
+	sortBy int
 }
 
 // frameMsg carries one rendered picture back to the event loop, with the
@@ -83,13 +106,14 @@ type frameMsg struct {
 	// of pixel rows for each terminal row.
 	pixels image.Point
 	view   ntspanmap.View
-	// What the picture is of: the screen, the open thread, the first row.
-	screen screen
-	thread int
-	top    int
-	scene  *view.Scene
-	img    *image.NRGBA
-	err    error
+	// What the picture is of: the screen, its boxes if it is one of
+	// boxes, the first row.
+	screen  screen
+	content uint64
+	top     int
+	scene   *view.Scene
+	img     *image.NRGBA
+	err     error
 	// fatal is set when err is that there is no scene to draw with: no
 	// GPU. No later render can do better.
 	fatal bool
@@ -104,7 +128,7 @@ type frame struct {
 	pixels   image.Point
 	view     ntspanmap.View
 	screen   screen
-	thread   int
+	content  uint64
 	top      int
 }
 
@@ -130,6 +154,7 @@ type Model struct {
 	// first. Whether waiting is shown is the same on all of them.
 	place
 	back        []place
+	contents    uint64 // how many sets of boxes there have been
 	hideWaiting bool
 	// texts is the names written over the picture on screen.
 	texts []view.Text
@@ -157,10 +182,10 @@ type Model struct {
 
 	// The search: what both pictures dim everything but, the share of the
 	// sampled time it has, and the line it is typed on while searching.
-	match     *profile.Match
-	share     float64
-	searching bool
-	input     *ntconsole.Editor
+	match       *profile.Match
+	searchShare float64
+	searching   bool
+	input       *ntconsole.Editor
 	// What n and N step through: the overview's matches, made when first
 	// asked for, with the one last gone to, or -1; and the open thread's
 	// boxes that match.
@@ -372,9 +397,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.top = top
 		m.request++
 	}
-	// The selected thread stays on screen: the rows follow it.
-	if m.screen == overviewScreen {
+	// The selected thread, or row of the table, stays on screen: the rows
+	// follow it.
+	switch m.screen {
+	case overviewScreen:
 		m.rowsFollow(m.sel)
+	case tableScreen:
+		m.rowsFollow(m.row)
 	}
 	cmds = append(cmds, m.start())
 	return m, tea.Batch(cmds...)
@@ -402,7 +431,12 @@ func (m *Model) timed() bool { return m.screen == overviewScreen || m.screen == 
 // the rest, telling the picture when that has changed.
 func (m *Model) layout() tea.Cmd {
 	switch {
-	case m.screen == flameScreen:
+	case m.screen == tableScreen:
+		m.gutter = 0
+	case m.screen == sandwichScreen:
+		// The rows are numbered from the function's: its callers below zero.
+		m.gutter = len(strconv.Itoa(max(profile.Deepest(m.boxes)-1-int(m.mid), int(m.mid)+1, 0))) + 2
+	case m.boxed():
 		m.gutter = len(strconv.Itoa(max(profile.Deepest(m.boxes)-1, 0))) + 1
 	case m.width >= minGutterTerminal:
 		m.gutter = min(m.nameWidth, gutterWidth) + 1
@@ -423,23 +457,36 @@ func (m *Model) layout() tea.Cmd {
 	return m.pic.SetSize(cols, rows)
 }
 
-// rows is how many rows the screen has in all: threads, or depths.
-func (m *Model) rows() int {
-	if m.screen == flameScreen {
+// rowCount is how many rows the screen has in all: threads, depths, or
+// functions.
+func (m *Model) rowCount() int {
+	switch {
+	case m.boxed():
 		return m.depthsOnScreen()
+	case m.screen == tableScreen:
+		return len(m.funcs)
 	}
 	return len(m.order)
+}
+
+// pictureRows is how many rows are on screen at once: the picture's, less
+// the table's headings.
+func (m *Model) pictureRows() int {
+	if m.screen == tableScreen {
+		return m.tableRows()
+	}
+	return max(m.geometry.Cells.Y, 1)
 }
 
 // maxTop is the furthest the rows scroll: the last one on the bottom row of
 // the picture.
 func (m *Model) maxTop() int {
-	return max(0, m.rows()-m.geometry.Cells.Y)
+	return max(0, m.rowCount()-m.pictureRows())
 }
 
 // rowsFollow scrolls the rows no further than brings row onto the screen.
 func (m *Model) rowsFollow(row int) {
-	rows := max(m.geometry.Cells.Y, 1)
+	rows := m.pictureRows()
 	top := m.top
 	switch {
 	case row < top:
@@ -480,8 +527,8 @@ func (m *Model) tooSmall() bool {
 func (m *Model) start() tea.Cmd {
 	g := m.geometry
 	switch {
-	case m.inflight, m.fatal != nil, g.Pixels.X <= 0, g.Pixels.Y <= 0, m.tooSmall():
-		return nil
+	case m.inflight, m.fatal != nil, g.Pixels.X <= 0, g.Pixels.Y <= 0, m.tooSmall(), m.screen == tableScreen:
+		return nil // the table is text: it has no picture
 	case m.on != nil && m.on.request == m.request, m.failed == m.request:
 		return nil
 	}
@@ -492,7 +539,7 @@ func (m *Model) start() tea.Cmd {
 		return nil
 	}
 	m.inflight = true
-	f := frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, thread: m.thread, top: m.top}
+	f := frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, content: m.content, top: m.top}
 	// The spans are made for this view, one group to a column of it, so
 	// every picture has its own: a scene's map takes its spans once, and
 	// the scene makes a new one each time.
@@ -517,7 +564,7 @@ func (m *Model) start() tea.Cmd {
 
 // spansFor is the engine's spans of the screen there is, for the view v.
 func (m *Model) spansFor(v ntspanmap.View) []ntspanmap.Span {
-	if m.screen == flameScreen {
+	if m.boxed() {
 		return FlameSpans(m.boxes, m.grouping, m.match, m.paint, v)
 	}
 	return OverviewSpans(m.bars, m.order, m.grouping.Waiting, m.paint, v, m.hideWaiting)
@@ -548,7 +595,7 @@ func (m *Model) handleFrame(f frameMsg) tea.Cmd {
 		return nil
 	}
 	m.err = nil
-	m.on = &frame{request: f.request, geometry: f.geometry, pixels: f.pixels, view: f.view, screen: f.screen, thread: f.thread, top: f.top}
+	m.on = &frame{request: f.request, geometry: f.geometry, pixels: f.pixels, view: f.view, screen: f.screen, content: f.content, top: f.top}
 	m.texts = m.names()
 	// The mouse has not moved, but what is under it has changed.
 	m.hover, m.hoverGroup = m.describe()
@@ -586,11 +633,13 @@ func (m *Model) describe() (string, profile.GroupID) {
 	case m.on.screen != m.screen:
 		// The picture on screen is of the screen just left.
 		return "", noGroup
-	case m.on.screen == flameScreen:
-		if m.on.thread != m.thread {
+	case m.boxed():
+		if m.on.content != m.content {
 			return "", noGroup
 		}
 		return m.describeFlame(m.on.top+cellY, x0, x1)
+	case m.screen == tableScreen:
+		return "", noGroup
 	}
 	return m.describeOverview(m.on.top+cellY, x0, x1)
 }
@@ -609,6 +658,9 @@ func (m *Model) status() string {
 	var parts []string
 	if s := m.searchStatus(); s != "" {
 		parts = append(parts, s)
+	}
+	if !m.timed() {
+		return strings.Join(parts, "  ") // a merged screen's title has said what it is of
 	}
 	if m.ranged {
 		parts = append(parts, "range "+m.rangeText())
@@ -646,7 +698,11 @@ func (m *Model) View() tea.View {
 		th := m.p.Threads[m.thread]
 		subject = fmt.Sprintf("thread %s %d", th.Name, th.TID)
 	}
-	title := titleStyle.Render("flamingo") + clip(fmt.Sprintf("  %s  %s  %s  %s", m.name, subject, view.Clock(m.whole.Span), m.status()), m.width-len("flamingo"))
+	subject += "  " + view.Clock(m.whole.Span)
+	if !m.timed() {
+		subject = m.mergedSubject()
+	}
+	title := titleStyle.Render("flamingo") + clip(fmt.Sprintf("  %s  %s  %s", m.name, subject, m.status()), m.width-len("flamingo"))
 
 	// What is under the mouse on the left, or what is selected, with its
 	// group in the group's colour, and the legend on the right, which
@@ -684,7 +740,12 @@ func (m *Model) View() tea.View {
 	if m.help {
 		texts = append(texts[:len(texts):len(texts)], m.helpTexts()...)
 	}
-	body := view.Compose(m.pic, cells, texts)
+	body := ""
+	if m.screen == tableScreen {
+		body = strings.Join(m.tableLines(cells.X, cells.Y), "\n")
+	} else {
+		body = view.Compose(m.pic, cells, texts)
+	}
 	if m.gutter > 0 {
 		labels, selected := m.gutterLabels()
 		rows := strings.Split(body, "\n")
@@ -762,15 +823,20 @@ func (m *Model) legendWrapped(width int) []string {
 	return lines
 }
 
-// legendEntry is a group's name beside a swatch of its colour.
-func (m *Model) legendEntry(g profile.GroupID) string {
+// legendSwatch is a square of a group's colour.
+func (m *Model) legendSwatch(g profile.GroupID) string {
 	c := m.paint.Colors[g]
-	swatch := lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))).Render("■")
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))).Render("■")
+}
+
+// legendEntry is a group's name beside a swatch of its colour. Waiting is
+// struck through where it is hidden: everywhere but on a flame chart.
+func (m *Model) legendEntry(g profile.GroupID) string {
 	label := nameStyle
-	if m.hideWaiting && g == m.grouping.Waiting && m.screen == overviewScreen {
+	if m.hideWaiting && g == m.grouping.Waiting && m.screen != flameScreen {
 		label = label.Strikethrough(true).Faint(true)
 	}
-	return swatch + " " + label.Render(m.grouping.Names[g])
+	return m.legendSwatch(g) + " " + label.Render(m.grouping.Names[g])
 }
 
 // shownTop is the first row of the picture on screen, or with none yet, of
@@ -786,8 +852,11 @@ func (m *Model) shownTop() int {
 // screen, and which of those rows the selection is on, or -1.
 func (m *Model) gutterLabels() (labels []string, selected int) {
 	top := m.shownTop()
-	if m.screen == flameScreen {
+	switch {
+	case m.boxed():
 		return m.flameLabels(top)
+	case m.screen == tableScreen:
+		return nil, -1
 	}
 	return m.overviewLabels(top), m.sel - top
 }
@@ -807,11 +876,26 @@ func (m *Model) detail() (string, profile.GroupID) {
 
 // describeSelection says what is selected on the screen there is.
 func (m *Model) describeSelection() (string, profile.GroupID) {
-	if m.screen == flameScreen {
+	switch {
+	case m.boxed():
 		if m.selBox < 0 {
+			if m.screen != flameScreen {
+				return "nothing was sampled in this selection", noGroup
+			}
 			return "", noGroup
 		}
-		return m.describeBox(m.boxes[m.selBox])
+		return m.describeBox(m.selBox)
+	case m.screen == tableScreen:
+		if m.row >= len(m.funcs) {
+			return "nothing was sampled in this selection", noGroup
+		}
+		r := m.funcs[m.row]
+		f := m.p.Funcs[r.Func]
+		where := ""
+		if f.File != "" {
+			where = "  " + f.File
+		}
+		return fmt.Sprintf("%s%s  self %s  total %s", f.Name, where, view.Clock(r.Self), view.Clock(r.Total)), m.grouping.Of[r.Func]
 	}
 	thread := m.order[m.sel]
 	th := m.p.Threads[thread]

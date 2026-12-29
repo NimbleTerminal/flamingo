@@ -29,32 +29,37 @@ const (
 )
 
 func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
-	m.dragging = false // a key may move the window a drag began with
+	m.dragging, m.marking = false, false // a key may move the window a drag began with
 	switch press.String() {
 	case "+", "=":
-		m.show(m.win.Zoom(true))
+		if m.timed() {
+			m.show(m.win.Zoom(true))
+		}
 	case "-", "_":
-		m.show(m.win.Zoom(false))
+		if m.timed() {
+			m.show(m.win.Zoom(false))
+		}
 	case "left", "h":
-		m.show(m.win.Pan(-1))
+		m.sideways(-1)
 	case "right", "l":
-		m.show(m.win.Pan(1))
+		m.sideways(1)
 	case "0":
-		m.show(m.whole)
+		m.zooms = nil
+		m.show(m.full())
 	case "up", "k":
 		m.move(-1)
 	case "down", "j":
 		m.move(1)
 	case "pgup":
-		m.move(-max(m.geometry.Cells.Y, 1))
+		m.move(-m.pictureRows())
 	case "pgdown":
-		m.move(max(m.geometry.Cells.Y, 1))
+		m.move(m.pictureRows())
 	case ",", "<":
-		if m.screen == flameScreen {
+		if m.boxed() {
 			m.selectBeside(-1)
 		}
 	case ".", ">":
-		if m.screen == flameScreen {
+		if m.boxed() {
 			m.selectBeside(1)
 		}
 	case "n":
@@ -81,29 +86,90 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 		}
 	case "w":
 		m.hideWaiting = !m.hideWaiting
-		if m.screen == overviewScreen { // a flame chart keeps its waiting boxes
+		switch {
+		case m.screen == overviewScreen:
 			m.request++
-		}
+		case !m.timed():
+			m.remerge()
+		} // a flame chart keeps its waiting boxes
 	case "enter":
-		m.openThread(m.sel)
+		m.enter()
 	case "esc", "backspace":
-		m.goBack()
+		m.escape()
 	case "/":
 		m.startSearch()
 	case "g":
 		m.wholeLegend = !m.wholeLegend
+	case "f":
+		if m.screen != graphScreen && m.screen != sandwichScreen {
+			m.open(graphScreen, profile.NoFunc)
+		}
+	case "t":
+		if m.screen != tableScreen && m.screen != sandwichScreen {
+			m.open(tableScreen, profile.NoFunc)
+		}
+	case "c":
+		if f, ok := m.selectedFunc(); ok && (m.screen != sandwichScreen || f != m.fn) {
+			m.open(sandwichScreen, f)
+		}
+	case "i":
+		if m.screen == graphScreen {
+			m.inverted = !m.inverted
+			m.build()
+		}
+	case "s":
+		if m.screen == tableScreen {
+			m.sortBy = (m.sortBy + 1) % sortOrders
+			m.sortRows()
+		}
 	}
 	return nil
 }
 
-// move moves the selection by rows: on the overview to another thread, and
-// on a flame chart to another depth. The rows follow it.
-func (m *Model) move(rows int) {
-	if m.screen == flameScreen {
-		m.selectDeeper(rows)
-		return
+// sideways is the left and right arrows: on a screen of time they move the
+// time, and on a merged picture, which has none, they select the box
+// before or after.
+func (m *Model) sideways(direction int) {
+	switch {
+	case m.timed():
+		m.show(m.win.Pan(direction))
+	case m.boxed():
+		m.selectBeside(direction)
 	}
-	m.sel, m.keyed = min(max(m.sel+rows, 0), len(m.order)-1), true
+}
+
+// enter is Enter: it opens the selected thread, zooms the merged graph into
+// the selected box, makes the table's selected function the search, and
+// shows the callers and callees of the selected one of a function's.
+func (m *Model) enter() {
+	switch m.screen {
+	case overviewScreen:
+		m.openThread(m.sel)
+	case graphScreen:
+		m.zoomIn()
+	case tableScreen:
+		if f, ok := m.selectedFunc(); ok {
+			m.apply(m.p.Funcs[f].Name)
+		}
+	case sandwichScreen:
+		if f, ok := m.selectedFunc(); ok && f != m.fn {
+			m.open(sandwichScreen, f)
+		}
+	}
+}
+
+// move moves the selection by rows: on the overview to another thread, on a
+// picture of boxes to another depth, and on the table to another function.
+// The rows follow it.
+func (m *Model) move(rows int) {
+	switch {
+	case m.boxed():
+		m.selectDeeper(rows)
+	case m.screen == tableScreen:
+		m.row, m.keyed = min(max(m.row+rows, 0), max(len(m.funcs)-1, 0)), true
+	default:
+		m.sel, m.keyed = min(max(m.sel+rows, 0), len(m.order)-1), true
+	}
 }
 
 // next goes to the next match of the search, or with a direction below zero
@@ -111,8 +177,16 @@ func (m *Model) move(rows int) {
 func (m *Model) next(direction int) {
 	switch {
 	case m.match == nil:
-	case m.screen == flameScreen:
+	case m.boxed():
 		m.nextBoxHit(direction)
+	case m.screen == tableScreen:
+		// The next row that matches, around from the last to the first.
+		for i, n := 1, len(m.funcs); i <= n; i++ {
+			if row := ((m.row+direction*i)%n + n) % n; m.match.Func(m.funcs[row].Func) {
+				m.row, m.keyed = row, true
+				return
+			}
+		}
 	default:
 		m.nextHit(direction)
 	}
@@ -137,16 +211,24 @@ func (m *Model) helpLine(width int) string {
 		text string
 		drop int
 	}
-	items := []item{
-		{"+/- zoom", 4}, {"←/→ pan", 5}, {"↑/↓ select", 6}, {"0 all", 7},
-		{"w waiting", 3}, {"/ search", 1}, {}, {"g groups", 2}, {"enter open", 2}, {"? keys", 1}, {"q quit", 0},
-	}
-	if m.screen == flameScreen {
-		items[2], items[4], items[8] = item{"↑/↓ ,/. select", 6}, item{}, item{"esc threads", 2}
-	}
+	match := item{}
 	if m.match != nil {
-		items[6] = item{"n/N match", 3}
+		match = item{"n/N match", 3}
 	}
+	var items []item
+	switch m.screen {
+	case flameScreen:
+		items = []item{{"+/- zoom", 4}, {"←/→ pan", 5}, {"↑/↓ ,/. select", 6}, {"0 all", 7}, {"/ search", 1}, match, {"f graph", 3}, {"c callers", 4}, {"g groups", 2}, {"esc threads", 2}}
+	case graphScreen:
+		items = []item{{"↑/↓ ←/→ select", 5}, {"enter zoom", 3}, {"i invert", 4}, {"w waiting", 4}, {"/ search", 1}, match, {"t table", 3}, {"c callers", 4}, {"g groups", 6}, {"esc back", 2}}
+	case tableScreen:
+		items = []item{{"↑/↓ select", 5}, {"s sort", 3}, {"enter search", 3}, {"w waiting", 4}, {"/ search", 1}, match, {"f graph", 3}, {"c callers", 3}, {"g groups", 6}, {"esc back", 2}}
+	case sandwichScreen:
+		items = []item{{"↑/↓ ←/→ select", 5}, {"enter its callers", 3}, {"w waiting", 4}, {"/ search", 1}, match, {"g groups", 6}, {"esc back", 2}}
+	default:
+		items = []item{{"+/- zoom", 4}, {"←/→ pan", 5}, {"↑/↓ select", 6}, {"0 all", 7}, {"w waiting", 3}, {"/ search", 1}, match, {"[ ] range", 4}, {"f graph", 3}, {"t table", 3}, {"g groups", 2}, {"enter open", 2}}
+	}
+	items = append(items, item{"? keys", 1}, item{"q quit", 0})
 	for cut := 8; ; cut-- {
 		var keys []string
 		for _, it := range items {
@@ -171,11 +253,21 @@ func (m *Model) grab(cellX, cellY int, button tea.MouseButton) {
 
 // release ends a drag. A press and a release with no move between them is a
 // click: on a thread's row of the overview it selects and opens the thread,
-// and on a box of a flame chart it selects the box.
+// on a box of a picture of boxes it selects the box, and on a row of the
+// table the row.
 func (m *Model) release() {
 	clicked := m.dragging && !m.dragMoved
 	m.dragging = false
-	if !clicked || m.on == nil || m.on.screen != m.screen {
+	if !clicked {
+		return
+	}
+	if m.screen == tableScreen {
+		if row := m.top + m.dragRow - 1; m.dragRow > 0 && row < len(m.funcs) {
+			m.row, m.keyed = row, true
+		}
+		return
+	}
+	if m.on == nil || m.on.screen != m.screen {
 		return
 	}
 	if m.screen == overviewScreen {
@@ -183,7 +275,7 @@ func (m *Model) release() {
 		return
 	}
 	cells := m.on.geometry.Cells
-	if m.on.thread != m.thread || m.dragFrom >= cells.X || m.dragRow >= cells.Y || m.on.pixels.X <= 0 || m.on.pixels.Y <= 0 {
+	if m.on.content != m.content || m.dragFrom >= cells.X || m.dragRow >= cells.Y || m.on.pixels.X <= 0 || m.on.pixels.Y <= 0 {
 		return
 	}
 	x0, x1, _, _ := view.CellRect(m.on.view, m.dragFrom, m.dragRow, cells, m.on.pixels)
@@ -200,39 +292,80 @@ var (
 
 // helpKeys is the keys of the screen in view, each with what it does there.
 func (m *Model) helpKeys() []string {
-	if m.screen == flameScreen {
-		return []string{
+	common := []string{
+		"/  n N           search by function name; the next and the previous match",
+		"g                every group's colour",
+	}
+	var keys []string
+	switch m.screen {
+	case flameScreen:
+		keys = append([]string{
 			"keys: one thread's flame chart",
-			"↑ ↓  k j         select the caller, or the callee",
+			"↑ ↓  k j         select the caller, or the callee (PgUp PgDn: a screen)",
 			", .              select the box before, or after, at this depth",
-			"PgUp PgDn        select a screen of depths up, or down",
 			"click            select a box",
 			"+ -, wheel       zoom in and out in time",
 			"← →  h l, drag   move earlier and later",
 			"0                the whole profile",
-			"/                search by function name",
-			"n N              the next and the previous match",
-			"g                every group's colour",
-			"esc              back to the threads",
-			"q                quit",
-		}
+			"[ ]              the range starts, or ends, at the screen's edge",
+			"right-drag       mark a range (or Alt and drag)",
+			"f  t             this thread's merged flame graph, or its functions",
+			"c                callers and callees of the selected function",
+		}, common...)
+		keys = append(keys, "esc              back to the threads")
+	case graphScreen:
+		keys = append([]string{
+			"keys: the selection's merged flame graph",
+			"↑ ↓  k j         select the caller, or the heaviest callee",
+			"← →  h l  , .    select the box before, or after, at this depth",
+			"click            select a box",
+			"enter            zoom into the selected box",
+			"0                all of it again",
+			"i                invert: what stacks end in first, callers below",
+			"w                leave out or count " + profile.WaitingName,
+			"t                the functions, as a table",
+			"c                callers and callees of the selected function",
+		}, common...)
+		keys = append(keys, "esc              out of the zoom, and then back")
+	case tableScreen:
+		keys = append([]string{
+			"keys: the selection's functions",
+			"↑ ↓  k j         select a function (PgUp PgDn: a screen)",
+			"s                order by own time, by total, by name",
+			"enter            search for the selected function",
+			"w                leave out or count " + profile.WaitingName,
+			"f                the merged flame graph",
+			"c                callers and callees of the selected function",
+		}, common...)
+		keys = append(keys, "esc              back")
+	case sandwichScreen:
+		keys = append([]string{
+			"keys: a function's callers, above it, and callees, below",
+			"↑ ↓  k j         select the box above, or below",
+			"← →  h l  , .    select the box before, or after, on this row",
+			"click            select a box",
+			"enter, c         callers and callees of the selected function",
+			"w                leave out or count " + profile.WaitingName,
+		}, common...)
+		keys = append(keys, "esc              back")
+	default:
+		keys = append([]string{
+			"keys: every thread over time",
+			"↑ ↓  k j         select a thread (PgUp PgDn: a screen)",
+			"enter            open its flame chart",
+			"click            a row: open it; a name: select it",
+			"+ -, wheel       zoom in and out in time",
+			"← →  h l, drag   move earlier and later",
+			"0                the whole profile",
+			"w                hide or show " + profile.WaitingName,
+			"[ ]              the range starts, or ends, at the screen's edge",
+			"right-drag       mark a range (or Alt and drag)",
+			"space  a         mark the thread; every thread again",
+			"f  t             the range and the marked threads, merged: graph, functions",
+		}, common...)
+		keys = append(keys, "esc              clear the range, and then the search")
 	}
-	return []string{
-		"keys: every thread over time",
-		"↑ ↓  k j         select a thread",
-		"PgUp PgDn        select a screen up, or down",
-		"enter            open its flame chart",
-		"click            a row: open it; a name: select it",
-		"+ -, wheel       zoom in and out in time",
-		"← →  h l, drag   move earlier and later",
-		"0                the whole profile",
-		"w                hide or show " + profile.WaitingName,
-		"/                search by function name",
-		"n N              the next and the previous match",
-		"g                every group's colour",
-		"esc              clear the search",
-		"q                quit",
-	}
+	return append(keys, "q                quit")
 }
 
 // helpTexts is the list of keys as lines to write over the picture, in its
@@ -263,12 +396,17 @@ func (m *Model) drag(cellX int, button tea.MouseButton) {
 		m.dragging = false
 	default:
 		m.dragMoved = m.dragMoved || cellX != m.dragFrom
-		m.show(m.dragWin.Dragged(cellX-m.dragFrom, m.geometry.Cells.X))
+		if m.timed() { // a merged picture has no time to move
+			m.show(m.dragWin.Dragged(cellX-m.dragFrom, m.geometry.Cells.X))
+		}
 	}
 }
 
 // wheel zooms in or out for one wheel event.
 func (m *Model) wheel(in bool) {
+	if !m.timed() {
+		return // a merged picture is zoomed into a box, with Enter
+	}
 	m.dragging = false // the window a drag began with is no longer the one shown
 	now := m.now()
 	gap := now.Sub(m.wheeled)

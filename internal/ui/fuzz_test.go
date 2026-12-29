@@ -91,7 +91,8 @@ func FuzzModel(f *testing.F) {
 		}
 		defer m.Close()
 		keys := []string{"+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " ",
-			"n", "N", "?", ",", ".", "<", ">"}
+			"n", "N", "?", ",", ".", "<", ">",
+			"f", "t", "c", "i", "s", "[", "]", "a", "f", "t", "c"}
 		send := func(msg tea.Msg) { m.Update(msg) }
 		send(tea.WindowSizeMsg{Width: int(width), Height: int(height)})
 		check := func(step int, did string) {
@@ -116,8 +117,22 @@ func FuzzModel(f *testing.F) {
 			if m.top < 0 || m.top > m.maxTop() {
 				t.Fatalf("step %d, %s: scrolled to row %d of at most %d", step, did, m.top, m.maxTop())
 			}
-			if w := m.win; w.Span < 1 || w.X0 < m.whole.X0 || w.X0-m.whole.X0 > m.whole.Span-w.Span {
-				t.Fatalf("step %d, %s: the window %+v is not a part of the profile %+v", step, did, w, m.whole)
+			if w, full := m.win, m.full(); w.Span < 1 || w.X0 < full.X0 || w.X0-full.X0 > full.Span-w.Span {
+				t.Fatalf("step %d, %s: the window %+v is not a part of what screen %d has across, %+v", step, did, w, m.screen, full)
+			}
+			// A range is a part of the profile, and the marks are counted.
+			marked := 0
+			for _, mark := range m.marks {
+				if mark {
+					marked++
+				}
+			}
+			if marked != m.marked || (m.ranged && (m.rangeStart >= m.rangeEnd || m.rangeStart < m.whole.FileX0 || m.rangeEnd > m.whole.FileX1)) {
+				t.Fatalf("step %d, %s: %d threads are marked and %d counted; the range is %d to %d", step, did, marked, m.marked, m.rangeStart, m.rangeEnd)
+			}
+			// A merged screen is of a selection, and a screen of time of none.
+			if (m.of == nil) != m.timed() || (m.screen == tableScreen && len(m.funcs) > 0 && (m.row < 0 || m.row >= len(m.funcs) || m.row < m.top || m.row >= m.top+m.tableRows())) {
+				t.Fatalf("step %d, %s: screen %d is of %v; row %d of %d from %d", step, did, m.screen, m.of, m.row, len(m.funcs), m.top)
 			}
 			if m.gutter < 0 || m.gutter > gutterWidth+1 || m.headerRows() < headerRows {
 				t.Fatalf("step %d, %s: gutter %d, header %d", step, did, m.gutter, m.headerRows())
@@ -128,7 +143,10 @@ func FuzzModel(f *testing.F) {
 			if m.sel < 0 || m.sel >= len(m.order) || (m.screen == overviewScreen && !m.tooSmall() && (m.sel < m.top || m.sel >= m.top+max(m.geometry.Cells.Y, 1))) {
 				t.Fatalf("step %d, %s: row %d of %d is selected, and the rows are from %d in %v", step, did, m.sel, len(m.order), m.top, m.geometry.Cells)
 			}
-			if m.screen == flameScreen {
+			if m.boxed() {
+				if len(m.boxSelf) != 0 && len(m.boxSelf) != len(m.boxes) {
+					t.Fatalf("step %d, %s: %d boxes and the own times of %d", step, did, len(m.boxes), len(m.boxSelf))
+				}
 				if m.selBox < -1 || m.selBox >= len(m.boxes) || (m.selBox >= 0 && (m.selX < m.boxes[m.selBox].Start || m.selX >= m.boxes[m.selBox].End)) {
 					t.Fatalf("step %d, %s: box %d of %d is selected, from the time %d", step, did, m.selBox, len(m.boxes), m.selX)
 				}
@@ -148,10 +166,10 @@ func FuzzModel(f *testing.F) {
 				send(tea.WindowSizeMsg{Width: a, Height: b})
 			case 2:
 				did = "move"
-				send(tea.MouseMotionMsg{X: a, Y: b})
+				send(tea.MouseMotionMsg{X: a, Y: b, Button: []tea.MouseButton{tea.MouseNone, tea.MouseNone, tea.MouseRight}[b%3]})
 			case 3:
 				did = "press"
-				send(tea.MouseClickMsg{X: a, Y: b, Button: tea.MouseLeft})
+				send(tea.MouseClickMsg{X: a, Y: b, Button: []tea.MouseButton{tea.MouseLeft, tea.MouseLeft, tea.MouseRight}[a%3], Mod: []tea.KeyMod{0, tea.ModAlt}[b%2]})
 			case 4:
 				did = "drag"
 				send(tea.MouseMotionMsg{X: a, Y: b, Button: tea.MouseLeft})
@@ -166,19 +184,19 @@ func FuzzModel(f *testing.F) {
 				send(tea.PasteMsg{Content: []string{"print\ner", "", "\x1b[2J", "世界", strings.Repeat("ab", 200)}[a%5]})
 			case 8:
 				did = "a late picture"
-				send(frameMsg{request: m.request - uint64(a%3), geometry: m.geometry, screen: screen(b % 2), thread: b % len(p.Threads), top: a})
+				send(frameMsg{request: m.request - uint64(a%3), geometry: m.geometry, screen: screen(b % 5), content: uint64(b % 3), top: a})
 			default:
 				did = "a picture"
 				g := m.geometry
 				pixels := view.Snap(g.Cells, g.Pixels)
-				if v, err := view.Rows(m.win, -int64(m.top), g.Cells, pixels); err == nil && pixels.X > 0 && pixels.Y > 0 {
+				if v, err := view.Rows(m.win, -int64(m.top), g.Cells, pixels); err == nil && pixels.X > 0 && pixels.Y > 0 && m.screen != tableScreen {
 					// The spans the render would make must be ones a view holds.
 					for _, s := range m.spansFor(v) {
 						if s.End <= s.Start || s.Start < v.X0 || s.Y > -int64(m.top) || int(s.Layer) >= len(m.paint.Layers) {
 							t.Fatalf("step %d: the span %+v for the view %+v", i/3, s, v)
 						}
 					}
-					send(frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, thread: m.thread, top: m.top,
+					send(frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, content: m.content, top: m.top,
 						img: image.NewNRGBA(image.Rect(0, 0, pixels.X, pixels.Y))})
 					for _, tx := range m.texts {
 						if tx.Row < 0 || tx.Row >= g.Cells.Y || tx.Col < 0 || tx.Col+tx.Width > g.Cells.X || tx.Width < 1 || (tx.Width < minLabel && !tx.Selected) {

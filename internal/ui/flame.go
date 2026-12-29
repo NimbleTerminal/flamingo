@@ -41,6 +41,8 @@ func (m *Model) openThread(row int) {
 	m.back = append(m.back, m.place)
 	m.thread = m.order[row]
 	m.boxes = profile.Boxes(m.p, m.runs[m.thread])
+	m.contents++
+	m.content = m.contents
 	m.boxHits, m.boxHitsMade = nil, false
 	m.top = 0
 	m.screen = flameScreen
@@ -80,7 +82,13 @@ func (m *Model) goBack() {
 		m.win = from.win
 	}
 	m.boxHits, m.boxHitsMade = nil, false
+	m.texts = nil
 	m.request++
+	// A merged screen made before waiting was hidden or shown is made
+	// again, and the table keeps the order it was last given.
+	if m.of != nil && m.made != m.of.made {
+		m.build()
+	}
 }
 
 // flameLabels is the depth beside every fifth row of the picture, from the
@@ -90,9 +98,14 @@ func (m *Model) flameLabels(top int) (labels []string, selected int) {
 	if m.selBox >= 0 {
 		selected = int(m.boxes[m.selBox].Depth) - top
 	}
+	// A function's callers and callees are numbered from the function.
+	zero := 0
+	if m.screen == sandwichScreen {
+		zero = int(m.mid)
+	}
 	for r := range labels {
-		if depth := top + r; (depth%5 == 0 || r == selected) && depth < profile.Deepest(m.boxes) {
-			labels[r] = strconv.Itoa(depth)
+		if depth := top + r; ((depth-zero)%5 == 0 || r == selected) && depth < profile.Deepest(m.boxes) {
+			labels[r] = strconv.Itoa(depth - zero)
 		}
 	}
 	return labels, selected
@@ -105,12 +118,17 @@ func (m *Model) describeFlame(depth int, x0, x1 uint64) (string, profile.GroupID
 	if !ok {
 		return "", noGroup
 	}
-	return m.describeBox(m.boxes[i])
+	return m.describeBox(i)
 }
 
-// describeBox says what a box is: its function and where that is defined,
-// how long the box lasts, and its depth. With it is the function's group.
-func (m *Model) describeBox(b profile.Box) (string, profile.GroupID) {
+// describeBox says what a box is. On a flame chart: its function and where
+// that is defined, how long the box lasts, and its depth. With it is the
+// function's group.
+func (m *Model) describeBox(i int) (string, profile.GroupID) {
+	if m.screen != flameScreen {
+		return m.describeMerged(i)
+	}
+	b := m.boxes[i]
 	f := m.p.Funcs[b.Func]
 	where := f.File
 	if f.File != "" && f.Line > 0 {
@@ -146,7 +164,7 @@ func firstBox(boxes []profile.Box, depth int32, x uint64) int {
 // long thread costs what one screen of it does.
 func (m *Model) names() []view.Text {
 	on := m.on
-	if on == nil || on.screen != flameScreen || m.screen != flameScreen || on.thread != m.thread {
+	if on == nil || !m.boxed() || on.screen != m.screen || on.content != m.content {
 		return nil
 	}
 	cells, v := on.geometry.Cells, on.view
@@ -243,7 +261,14 @@ func (m *Model) boxNear(depth int32, x uint64) int {
 func (m *Model) selectBox(i int, x uint64) {
 	b := m.boxes[i]
 	m.selBox, m.selX, m.keyed = i, min(max(x, b.Start), b.End-1), true
-	m.show(m.win.Reveal(b.Start, b.End))
+	switch {
+	case m.timed():
+		m.show(m.win.Reveal(b.Start, b.End))
+	case b.Start >= m.win.X0+m.win.Span || b.End <= m.win.X0:
+		// A merged picture shows a box or all of it: all of it, then.
+		m.zooms = nil
+		m.show(m.extent)
+	}
 	m.rowsFollow(int(b.Depth))
 	m.texts = m.names()
 }
@@ -286,7 +311,12 @@ func (m *Model) selectBeside(direction int) {
 	if direction > 0 {
 		i = m.selBox + 1
 	}
-	if i >= 0 && i < len(m.boxes) && m.boxes[i].Depth == m.boxes[m.selBox].Depth {
+	// On a merged picture, zoomed into a box, the boxes beside are those
+	// on screen.
+	shown := func(b profile.Box) bool {
+		return m.timed() || (b.Start < m.win.X0+m.win.Span && b.End > m.win.X0)
+	}
+	if i >= 0 && i < len(m.boxes) && m.boxes[i].Depth == m.boxes[m.selBox].Depth && shown(m.boxes[i]) {
 		m.selectBox(i, m.boxes[i].Start)
 		return
 	}

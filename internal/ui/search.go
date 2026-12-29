@@ -95,10 +95,11 @@ func (m *Model) apply(query string) {
 	m.match = profile.NewMatch(m.p, query)
 	m.hits, m.hitsMade, m.hit = nil, false, -1
 	m.boxHits, m.boxHitsMade = nil, false
-	m.share = 0
+	m.searchShare = 0
 	if m.match != nil {
-		m.share = m.match.Share(m.runs)
+		m.searchShare = m.match.Share(m.runs)
 	}
+	m.texts = m.names()
 	m.rebar()
 	m.request++
 }
@@ -112,10 +113,16 @@ func (m *Model) searchStatus() string {
 		return ""
 	case m.match.Count == 0:
 		return fmt.Sprintf("/%s/  0 functions", m.match.Query)
-	case m.match.Count == 1:
-		return fmt.Sprintf("/%s/%s  1 function  %s of sampled time", m.match.Query, m.hitStatus(), percent(m.share))
 	}
-	return fmt.Sprintf("/%s/%s  %d functions  %s of sampled time", m.match.Query, m.hitStatus(), m.match.Count, percent(m.share))
+	// On a merged screen the share is of what the screen adds up.
+	share, of := m.searchShare, "sampled time"
+	if !m.timed() {
+		share, of = m.matchedShare(), "the selection"
+	}
+	if m.match.Count == 1 {
+		return fmt.Sprintf("/%s/%s  1 function  %s of %s", m.match.Query, m.hitStatus(), percent(share), of)
+	}
+	return fmt.Sprintf("/%s/%s  %d functions  %s of %s", m.match.Query, m.hitStatus(), m.match.Count, percent(share), of)
 }
 
 // hitStatus says which match n or N last went to, of how many: on the
@@ -123,7 +130,10 @@ func (m *Model) searchStatus() string {
 // is one. It comes straight after the search, where a narrow title still
 // has it.
 func (m *Model) hitStatus() string {
-	if m.screen == flameScreen {
+	if m.screen == tableScreen {
+		return ""
+	}
+	if m.boxed() {
 		hits := m.flameHits()
 		if i, on := m.hitFrom(hits); on {
 			return fmt.Sprintf("  match %d of %d", i+1, len(hits))

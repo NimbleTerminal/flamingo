@@ -79,7 +79,7 @@ func arrive(t *testing.T, m *Model) {
 	}
 	m.Update(frameMsg{
 		request: m.request, geometry: g, pixels: pixels, view: v,
-		screen: m.screen, thread: m.thread, top: m.top,
+		screen: m.screen, content: m.content, top: m.top,
 		img: image.NewNRGBA(image.Rect(0, 0, pixels.X, pixels.Y)),
 	})
 }
