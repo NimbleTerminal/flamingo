@@ -36,10 +36,11 @@ Project rules and architectural invariants for agents and humans working on
    is taken over. Every refusal of the reader wraps `ffprofile.ErrFormat`
    and names what was found (`FuzzRead`). The reader does not guess at a
    version or shape it does not know.
-7. **GPU tests are tagged, and CI has no GPU.**
+7. **GPU tests are tagged, and only CI's Macs have a GPU.**
    Tests that need a device are behind the `webgpu` build tag and never run
-   with `-race`. `task ci` runs everything else. Run `task test-gpu` on a
-   machine with a GPU before any change to `internal/view/scene.go`,
+   with `-race`. `task ci` runs everything else, and CI's macOS job runs
+   `task test-gpu` after it; the Linux job has no GPU. Run `task test-gpu`
+   yourself before any change to `internal/view/scene.go`,
    `internal/ui/paint.go`, `sample.go` or the render loop in `model.go`.
 8. **Pure Go & WASM portability.**
    Everything builds with `GOWORK=off` and `CGO_ENABLED=0`, natively and for
@@ -83,10 +84,10 @@ CI runs on Linux, and then on macOS once Linux has passed: Macs are the
 scarce runners. Which Macs is the repository or organization variable
 `MACOS_RUNNER` (`nomac`, say); with none set it is GitHub's `macos-latest`.
 
-The GPU tests are not part of that. The `GPU tests` workflow runs
-`task test-gpu` when someone starts it by hand, on the runner they name (or
-the one `MACOS_RUNNER` names): it is how to learn whether a kind of runner
-has a GPU the tests can use.
+The macOS job ends with `task test-gpu`, whose first line names the adapter
+it drew on. The `GPU tests` workflow runs the same task when someone starts
+it by hand, on the runner they name (or the one `MACOS_RUNNER` names): it is
+how to learn what a kind of runner draws on before CI is sent there.
 
 ## Commands
 

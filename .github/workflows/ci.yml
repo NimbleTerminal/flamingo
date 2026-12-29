@@ -43,8 +43,8 @@ jobs:
       - uses: go-task/setup-task@v2
         with:
           version: '3.x'
-      # The runners have no GPU. Tests that need one are behind the webgpu
-      # tag and run only where someone runs `task test-gpu`.
+      # This runner has no GPU. Tests that need one are behind the webgpu
+      # tag, and the macOS job runs them.
       - name: Run full CI
         run: task ci
 
@@ -87,3 +87,8 @@ jobs:
           version: '3.x'
       - name: Run full CI
         run: task ci
+      # A Mac has a Metal device, a virtual one too (NoMac's are "Apple
+      # Paravirtual device"), so the tests that draw run here. The first
+      # line of the output names the adapter.
+      - name: Run the GPU tests
+        run: task test-gpu

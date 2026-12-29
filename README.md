@@ -136,11 +136,12 @@ task test-gpu     # every test, including those that draw (needs a GPU)
 task fuzz         # the fuzz targets, 2 s each; DURATION=1m for longer
 ```
 
-CI has no GPU. The tests that draw are behind the `webgpu` build tag: they
-compare pixels the GPU drew with the colours the groups should have, and one
-drives the program's own render loop through a change of screen, a late
-picture and a search. `scripts/smoke-site.mjs` runs the browser build
-headless in Node, where there is no WebGPU.
+CI's Linux job has no GPU, so the tests that draw run in its macOS job. They
+are behind the `webgpu` build tag: they compare pixels the GPU drew with the
+colours the groups should have, and one drives the program's own render loop
+through a change of screen, a late picture and a search.
+`scripts/smoke-site.mjs` runs the browser build headless in Node, where there
+is no WebGPU.
 
 The fuzz targets read any bytes as a profile, make the pictures' data from
 any profile, move the window of time with any run of zooms and drags, lay
@@ -175,8 +176,8 @@ capture.
 ## Open Collaboration
 
 Run `task ci` before submitting changes, and `task test-gpu` on a machine with
-a GPU: CI has none. See [AGENTS.md](./AGENTS.md) for the project's rules and
-invariants.
+a GPU: CI runs it only on macOS. See [AGENTS.md](./AGENTS.md) for the
+project's rules and invariants.
 
 Contributions and feedback are welcome. Please follow our
 [Code of Conduct](./CODE_OF_CONDUCT.md).
