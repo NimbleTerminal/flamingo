@@ -33,19 +33,20 @@ func TestShortName(t *testing.T) {
 	}
 }
 
-// open opens the thread on a row of the overview with the mouse and Enter,
-// and delivers the flame chart's picture.
+// open opens the thread on a row of the picture of the overview with a
+// click, and delivers the flame chart's picture.
 func open(t *testing.T, m *Model, row int) {
 	t.Helper()
-	m.Update(tea.MouseMotionMsg{X: m.gutter + 1, Y: m.headerRows() + row})
-	press(m, "enter")
+	at := tea.Mouse{X: m.gutter + 1, Y: m.headerRows() + row, Button: tea.MouseLeft}
+	m.Update(tea.MouseClickMsg(at))
+	m.Update(tea.MouseReleaseMsg(at))
 	if m.screen != flameScreen {
-		t.Fatalf("Enter on row %d did not open a flame chart", row)
+		t.Fatalf("a click on row %d did not open a flame chart", row)
 	}
 	arrive(t, m)
 }
 
-func TestEnterOpensTheThreadUnderTheMouseAndEscReturns(t *testing.T) {
+func TestAThreadOpensOnTheOverviewsWindowAndEscReturns(t *testing.T) {
 	m := smallModel(t, 100, 4) // one row of picture
 	press(m, "+", "down")
 	arrive(t, m)
@@ -93,21 +94,6 @@ func TestEnterOpensTheThreadUnderTheMouseAndEscReturns(t *testing.T) {
 	}
 }
 
-func TestEnterWithTheMouseElsewhereOpensTheTopRow(t *testing.T) {
-	m := smallModel(t, 100, 13)
-	press(m, "enter") // the mouse has not moved
-	if m.screen != flameScreen || m.thread != 0 {
-		t.Errorf("Enter with no mouse: screen %d thread %d, want the first row's thread 0", m.screen, m.thread)
-	}
-	press(m, "esc")
-	arrive(t, m)
-	m.Update(tea.MouseMotionMsg{X: m.gutter + 1, Y: headerRows + 7}) // a row with no thread
-	press(m, "enter")
-	if m.screen != flameScreen || m.thread != 0 {
-		t.Errorf("Enter over a row with no thread: screen %d thread %d, want the first row's thread 0", m.screen, m.thread)
-	}
-}
-
 func TestAClickOpensAThreadAndADragDoesNot(t *testing.T) {
 	m := smallModel(t, 100, 13)
 	at := tea.Mouse{X: m.gutter + 20, Y: headerRows + 1, Button: tea.MouseLeft}
@@ -116,13 +102,13 @@ func TestAClickOpensAThreadAndADragDoesNot(t *testing.T) {
 	if m.screen != flameScreen || m.thread != 1 {
 		t.Fatalf("a click on row 1: screen %d thread %d, want thread 1's flame chart", m.screen, m.thread)
 	}
-	// A click on the flame chart opens nothing and changes nothing.
+	// A click on the flame chart opens nothing and asks for no picture.
 	arrive(t, m)
 	request := m.request
 	m.Update(tea.MouseClickMsg(at))
 	m.Update(tea.MouseReleaseMsg(at))
 	if m.screen != flameScreen || m.thread != 1 || m.request != request {
-		t.Error("a click on the flame chart did something")
+		t.Error("a click on the flame chart opened something, or asked for a picture")
 	}
 	press(m, "esc")
 	arrive(t, m)
@@ -380,13 +366,19 @@ func TestFlameScrollsOnlyAsDeepAsTheWindowIs(t *testing.T) {
 	if m.top != 0 {
 		t.Errorf("with only three depths on screen: row %d, want 0", m.top)
 	}
+	// With the root selected there, a screen down stops at the third depth.
+	arrive(t, m)
+	at := tea.Mouse{X: m.gutter + 1, Y: headerRows, Button: tea.MouseLeft}
+	m.Update(tea.MouseClickMsg(at))
+	m.Update(tea.MouseReleaseMsg(at))
 	press(m, "pgdown")
-	if m.top != 0 {
-		t.Errorf("a screen down over three depths: row %d, want 0", m.top)
+	if b := m.boxes[m.selBox]; m.top != 0 || b.Depth != 2 {
+		t.Errorf("a screen down over three depths: depth %d selected from row %d, want depth 2 from row 0", b.Depth, m.top)
 	}
+	// And with the deep stack back on screen, it goes on into it.
 	press(m, "0")
 	press(m, "pgdown")
-	if m.top != 10 {
-		t.Errorf("a screen down with the deep stack back on screen: row %d, want 10", m.top)
+	if b := m.boxes[m.selBox]; m.top != 3 || b.Depth != 12 {
+		t.Errorf("a screen down with the deep stack back on screen: depth %d selected from row %d, want depth 12 from row 3", b.Depth, m.top)
 	}
 }

@@ -220,11 +220,15 @@ func TestTheScreenIsTheTerminalsHeight(t *testing.T) {
 	}
 }
 
-// A narrow terminal has no room for the threads' names.
-func TestANarrowTerminalHasNoGutter(t *testing.T) {
+// A narrow terminal has no room for the threads' names: only for the mark
+// of the selected one.
+func TestANarrowTerminalHasNoNames(t *testing.T) {
 	m := smallModel(t, 59, 13)
-	if m.gutter != 0 || m.geometry.Cells.X != 59 {
-		t.Errorf("gutter %d and a picture of %d cells in a terminal of 59, want none and 59", m.gutter, m.geometry.Cells.X)
+	if m.gutter != 2 || m.geometry.Cells.X != 57 {
+		t.Errorf("gutter %d and a picture of %d cells in a terminal of 59, want 2 and 57", m.gutter, m.geometry.Cells.X)
+	}
+	if got := lines(m)[2]; strings.Contains(got, "main") {
+		t.Errorf("the first row of a terminal of 59 is %q, want no name", got)
 	}
 	// The gutter is as wide as the longest name and id, "worker 12", and a
 	// space: the picture has the rest.
@@ -390,53 +394,6 @@ func TestTheStatusSaysHowLongLoadingTookUntilAKey(t *testing.T) {
 	press(m, "+")
 	if got := lines(m)[0]; strings.Contains(got, "loaded in") {
 		t.Errorf("after a key the title still says %q", got)
-	}
-}
-
-func TestScrollStopsAtTheLastThread(t *testing.T) {
-	m := smallModel(t, 100, 13) // 10 rows of picture, 2 threads
-	request := m.request
-	press(m, "down", "j", "pgdown")
-	if m.top != 0 || m.request != request {
-		t.Errorf("scrolling down two threads in ten rows: top %d, and a new picture asked for %v; want neither", m.top, m.request != request)
-	}
-	// Five threads in two rows of picture: the last is on the bottom row
-	// at top 3.
-	p := readProfile(t, "small.json")
-	for i := range 3 {
-		p.Threads = append(p.Threads, profile.Thread{TID: int64(100 + i), Name: "more", Entries: p.Threads[1].Entries})
-	}
-	m, err := New(p, "five")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	m.Update(tea.WindowSizeMsg{Width: 100, Height: 5})
-	arrive(t, m)
-	press(m, "down")
-	if m.top != 1 {
-		t.Errorf("down: top %d, want 1", m.top)
-	}
-	press(m, "j", "j", "j", "j")
-	if m.top != 3 {
-		t.Errorf("down past the end: top %d, want 3", m.top)
-	}
-	press(m, "pgup")
-	if m.top != 1 {
-		t.Errorf("a screen up from 3 with two rows: top %d, want 1", m.top)
-	}
-	press(m, "k", "up", "up")
-	if m.top != 0 {
-		t.Errorf("up past the start: top %d, want 0", m.top)
-	}
-	press(m, "pgdown", "pgdown")
-	if m.top != 3 {
-		t.Errorf("two screens down: top %d, want 3", m.top)
-	}
-	// A taller terminal shows them all: nothing is left scrolled off.
-	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
-	if m.top != 0 {
-		t.Errorf("after the terminal grew: top %d, want 0", m.top)
 	}
 }
 

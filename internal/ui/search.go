@@ -13,6 +13,7 @@ import (
 	"nimbleterminal.dev/ntconsole"
 
 	"nimbleterminal.dev/flamingo/internal/profile"
+	"nimbleterminal.dev/flamingo/internal/view"
 )
 
 // newInput is the line a search is typed on, in place of the keys. It is
@@ -92,6 +93,8 @@ func (m *Model) searchLine(width int) string {
 // next picture has new spans.
 func (m *Model) apply(query string) {
 	m.match = profile.NewMatch(m.p, query)
+	m.hits, m.hitsMade, m.hit = nil, false, -1
+	m.boxHits, m.boxHitsMade = nil, false
 	m.share = 0
 	if m.match != nil {
 		m.share = m.match.Share(m.runs)
@@ -110,9 +113,27 @@ func (m *Model) searchStatus() string {
 	case m.match.Count == 0:
 		return fmt.Sprintf("/%s/  0 functions", m.match.Query)
 	case m.match.Count == 1:
-		return fmt.Sprintf("/%s/  1 function  %s of sampled time", m.match.Query, percent(m.share))
+		return fmt.Sprintf("/%s/%s  1 function  %s of sampled time", m.match.Query, m.hitStatus(), percent(m.share))
 	}
-	return fmt.Sprintf("/%s/  %d functions  %s of sampled time", m.match.Query, m.match.Count, percent(m.share))
+	return fmt.Sprintf("/%s/%s  %d functions  %s of sampled time", m.match.Query, m.hitStatus(), m.match.Count, percent(m.share))
+}
+
+// hitStatus says which match n or N last went to, of how many: on the
+// overview with when it starts, and on a flame chart while the selected box
+// is one. It comes straight after the search, where a narrow title still
+// has it.
+func (m *Model) hitStatus() string {
+	if m.screen == flameScreen {
+		hits := m.flameHits()
+		if i, on := m.hitFrom(hits); on {
+			return fmt.Sprintf("  match %d of %d", i+1, len(hits))
+		}
+		return ""
+	}
+	if hits := m.overviewHits(); m.hit >= 0 && m.hit < len(hits) {
+		return fmt.Sprintf("  match %d of %d at %s", m.hit+1, len(hits), view.Clock(hits[m.hit].start-m.whole.FileX0))
+	}
+	return ""
 }
 
 // percent writes a share of 0 to 1: whole percents, and below one percent

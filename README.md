@@ -20,6 +20,8 @@ engine, and is the same program in a terminal and, built for
 - **A thread's flame chart** has a row for each depth of the stack, the root
   at the top. A box is one function for as long as it stays on the stack,
   with its name where it fits.
+- **A selection** that the keys move: a thread on the overview, a box on a
+  flame chart.
 - **A search** by function name dims everything else on both, and says how
   many functions match and what share of the sampled time they are on the
   stack for.
@@ -89,16 +91,20 @@ task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 | --- | --- |
 | `+` `-`, or the wheel | zoom in and out in time |
 | `←` `→` (`h` `l`), or drag | move earlier and later |
-| `↑` `↓` (`k` `j`), `PgUp` `PgDn` | scroll the rows |
+| `↑` `↓` (`k` `j`), `PgUp` `PgDn` | select a thread; on a flame chart, the selected box's caller or callee |
+| `,` `.` | on a flame chart, select the box before or after at the same depth |
 | `0` | the whole profile |
-| `Enter`, or a click, on a thread | open its flame chart |
+| `Enter`, or a click on its row | open the selected thread's flame chart |
 | `Esc` | back to the threads; on the threads, clear the search |
 | `/` | search: type part of a function's name, then `Enter` |
+| `n` `N` | go to the next or the previous match of the search |
 | `w` | hide or show waiting, on the overview |
 | `g` | show the whole legend, every group, on lines of its own; again to fold it |
+| `?` | list the keys of the screen in view |
 | `q` | quit |
 
-The line under the title says what is under the mouse, and its group. The
+The line under the title says what is under the mouse, or what is selected,
+and its group. The rows and the time on screen follow the selection. The
 [guide](./GUIDE.md) goes through each screen.
 
 In a browser the page opens a profile you choose from your disk, or drop on
@@ -170,8 +176,6 @@ capture.
   profile's markers are not read.
 - **The whole file is in memory.** A capture of 2 seconds and 61 threads is
   3 MB and opens in a few hundredths of a second; ten times that is fine.
-- **Threads past the first screen need the mouse.** `Enter` opens the row
-  the mouse is over, or the top one.
 
 ## Open Collaboration
 

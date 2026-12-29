@@ -78,7 +78,7 @@ flamingo  profile.json  61 threads  2.024 s
 thread gofmt 1929873  1.204 s  go/printer.(*printer).expr  15 frames  ■ go/printer     ■ waiting (by name)  ■ other  +11 more (g)
      gofmt 1929873 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
      gofmt 1929884 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
-+/- zoom  ←/→ pan  ↑/↓ scroll  0 all  w waiting  / search  g groups  enter open  q quit
++/- zoom  ←/→ pan  ↑/↓ select  0 all  w waiting  / search  g groups  enter open  ? keys  q quit
 ```
 
 - **The title** names the file, counts the threads that have samples, and
@@ -86,10 +86,14 @@ thread gofmt 1929873  1.204 s  go/printer.(*printer).expr  15 frames  ■ go/pri
   profile on screen.
 - **The line under it** says what is under the mouse: the thread, the time,
   the function the thread was in and how deep its stack was, and that
-  function's group in its colour. To its right is the legend, as many groups
-  as fit.
+  function's group in its colour. With the mouse elsewhere, or once a key
+  has moved the selection, it says what is selected: the thread, how long it
+  was sampled for, and how much of that is in the waiting group. To its
+  right is the legend, as many groups as fit.
 - **A row is a thread**, with its name and id on the left. The threads that
   did the most work, the most time outside the waiting group, come first.
+- **One thread is selected**, the first to begin with, and its name is
+  marked. A terminal too narrow for names has `▸` beside its row.
 - **A row's colour at a time** is the group of the function the thread was
   in then: the last function of its stack.
 - **An empty stretch** is time the thread was not sampled: before it
@@ -97,15 +101,19 @@ thread gofmt 1929873  1.204 s  go/printer.(*printer).expr  15 frames  ■ go/pri
 
 Keys: `+` and `-` zoom about the middle of the screen, and so does the wheel.
 `←` and `→` move a quarter of the screen, and dragging the picture moves it
-with the pointer. `↑`, `↓`, `PgUp` and `PgDn` scroll the threads. `0` shows
-the whole profile again. `w` hides the waiting group, which is most of what a
-pool of threads does, and shows it again.
+with the pointer. `↑` and `↓` select the thread above or below, `PgUp` and
+`PgDn` one a screen away, and the rows scroll as far as keeps it on screen. A
+click on a thread's name selects it too. `0` shows the whole profile again.
+`w` hides the waiting group, which is most of what a pool of threads does,
+and shows it again. `?` lists the keys of the screen in view over the
+picture, and any key takes the list away.
 
 ## 4. A thread's flame chart
 
-`Enter` opens the thread on the row the mouse is over, or the top row. A
-click on a row does the same. `Esc` goes back. The time on screen is kept
-both ways, so you can find a moment on the overview and look inside it.
+`Enter` opens the selected thread. A click on a thread's row of the picture
+selects and opens it. `Esc` goes back, to the same thread selected. The time
+on screen is kept both ways, so you can find a moment on the overview and
+look inside it.
 
 - **A row is a depth of the stack.** The top row is where the thread began;
   each row below is what the one above called.
@@ -116,8 +124,23 @@ both ways, so you can find a moment on the overview and look inside it.
   with `…` where it does not fit. The line under the title has the whole
   name of the box under the mouse, its file, how long the box lasts and its
   depth.
-- **The numbers on the left** are depths, every fifth.
+- **The numbers on the left** are depths, every fifth, and the selected
+  box's.
+- **One box is selected**: the root that is on screen, when the thread
+  opens. Its name is in bold after a `▸`, and a box too narrow for a name
+  has the `▸` alone. The line under the title describes it while the mouse
+  is not over the picture.
 - **The rows scroll** as deep as the deepest stack in the time on screen.
+
+`↑` selects the box's caller, the one above it. `↓` selects its callee at
+the time the selection is looked at from, which is where it was last
+clicked or arrived at; where the box calls nothing then, `↓` goes to the
+nearest box of the next depth on screen. `PgUp` and `PgDn` go a screen of
+depths. `,` and `.` select the box before and the box after at the same
+depth, whatever called it. A click selects the box under it. The rows and
+the window of time follow the selection: a key that cannot move it still
+brings it back on screen. `←` and `→` move the time, as on the overview, and
+leave the selection where it is.
 
 A box is the samples agreeing, not a call. If a function returned and was
 called again between two samples, by the same callers, the two calls are one
@@ -137,6 +160,15 @@ anywhere in a name whatever the case: `(*printer).` finds the methods of
   which threads, the function was running.
 - The **title** says how many functions match, and what share of all the
   sampled time, over every thread, has one of them on the stack.
+
+`n` goes to the next match and `N` to the one before, in time order and
+around from the last to the first, and the title says which it is:
+`match 3 of 236`. On a flame chart a match is a box of a matching function,
+and `n` selects it, from the selected box on. On the overview a match is a
+stretch of a thread with a matching function on its stack; `n` selects the
+thread, and goes on from the match it last went to while that is on screen,
+and otherwise from where the screen starts. Either way the time on screen
+moves only if the match is not on it.
 
 A search stays on as you open and leave threads. `/` and `Enter` with nothing
 typed clears it, and so does `Esc` on the overview. `Esc` while typing closes

@@ -14,11 +14,20 @@ import (
 
 // overviewLabels is the name and id of the thread on each row of the
 // picture, from the row top: the name cut so that the id, which tells
-// threads of one name apart, always shows.
+// threads of one name apart, always shows. A terminal too narrow for names
+// has the selection's mark beside the selected row, and nothing else.
 func (m *Model) overviewLabels(top int) []string {
 	width := max(m.gutter-1, 0)
 	labels := make([]string, 0, m.geometry.Cells.Y)
 	for row := top; row < len(m.order) && len(labels) < m.geometry.Cells.Y; row++ {
+		if m.width < minGutterTerminal {
+			mark := ""
+			if row == m.sel {
+				mark = view.SelectedMark
+			}
+			labels = append(labels, mark)
+			continue
+		}
 		th := m.p.Threads[m.order[row]]
 		tid := strconv.FormatInt(th.TID, 10)
 		labels = append(labels, clip(clip(th.Name, width-len(tid)-1)+" "+tid, width))
@@ -66,4 +75,63 @@ func runIn(runs []profile.Run, x0, x1 uint64) (profile.Run, bool) {
 		return runs[i], true
 	}
 	return profile.Run{}, false
+}
+
+// hit is a match of the search on the overview: a stretch of a row, a
+// thread, in which a matching function is on the stack.
+type hit struct {
+	start, end uint64
+	row        int
+}
+
+// overviewHits is the overview's matches, in time order, and of those that
+// start together by row. Bars that touch are one match, whatever their
+// groups.
+func (m *Model) overviewHits() []hit {
+	if m.hitsMade {
+		return m.hits
+	}
+	m.hits, m.hitsMade = nil, true
+	if m.match == nil {
+		return nil
+	}
+	for row, thread := range m.order {
+		first := len(m.hits)
+		for _, b := range m.bars[thread] {
+			if !b.Matched {
+				continue
+			}
+			if n := len(m.hits); n > first && m.hits[n-1].end == b.Start {
+				m.hits[n-1].end = b.End
+				continue
+			}
+			m.hits = append(m.hits, hit{start: b.Start, end: b.End, row: row})
+		}
+	}
+	sort.SliceStable(m.hits, func(i, j int) bool { return m.hits[i].start < m.hits[j].start })
+	return m.hits
+}
+
+// nextHit goes to the next match of the overview, or with a direction below
+// zero the one before: from the match last gone to while any of it is on
+// screen, and otherwise from where the window starts. Past the last is the
+// first. Its thread is selected, and the window shows it.
+func (m *Model) nextHit(direction int) {
+	hits := m.overviewHits()
+	n := len(hits)
+	if n == 0 {
+		return
+	}
+	i := m.hit
+	if i >= 0 && i < n && hits[i].start < m.win.X0+m.win.Span && hits[i].end > m.win.X0 {
+		i += direction
+	} else {
+		i = sort.Search(n, func(k int) bool { return hits[k].start >= m.win.X0 })
+		if direction < 0 {
+			i--
+		}
+	}
+	m.hit = (i%n + n) % n
+	m.sel, m.keyed = hits[m.hit].row, true
+	m.show(m.win.Reveal(hits[m.hit].start, hits[m.hit].end))
 }

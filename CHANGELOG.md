@@ -34,3 +34,13 @@
   hands the bytes to the program. Nothing is uploaded.
 - Fuzz targets for the reader, the model, the window, the label layout, the
   column sampler and the whole program.
+- A selection that the keys move. On the overview `↑` `↓` `PgUp` `PgDn`
+  select a thread, the rows follow, and `Enter` opens the selected thread,
+  not the one under the mouse. On a flame chart `↑` `↓` select the caller or
+  the callee of the selected box and `,` `.` the box before or after at its
+  depth; the rows and the time on screen follow. A click selects. The line
+  under the title describes the selection when the mouse is not over the
+  picture.
+- `n` and `N` go to the next and the previous match of the search, in time
+  order, and the title says which of how many it is.
+- `?` lists the keys of the screen in view.

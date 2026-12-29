@@ -90,7 +90,8 @@ func FuzzModel(f *testing.F) {
 			t.Fatal(err)
 		}
 		defer m.Close()
-		keys := []string{"+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " "}
+		keys := []string{"+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " ",
+			"n", "N", "?", ",", ".", "<", ">"}
 		send := func(msg tea.Msg) { m.Update(msg) }
 		send(tea.WindowSizeMsg{Width: int(width), Height: int(height)})
 		check := func(step int, did string) {
@@ -120,6 +121,17 @@ func FuzzModel(f *testing.F) {
 			}
 			if m.gutter < 0 || m.gutter > gutterWidth+1 || m.headerRows() < headerRows {
 				t.Fatalf("step %d, %s: gutter %d, header %d", step, did, m.gutter, m.headerRows())
+			}
+			// A thread is always selected, and on the overview its row is
+			// on screen. A selected box is one of the open thread's, and
+			// is looked at from a time inside it.
+			if m.sel < 0 || m.sel >= len(m.order) || (m.screen == overviewScreen && !m.tooSmall() && (m.sel < m.top || m.sel >= m.top+max(m.geometry.Cells.Y, 1))) {
+				t.Fatalf("step %d, %s: row %d of %d is selected, and the rows are from %d in %v", step, did, m.sel, len(m.order), m.top, m.geometry.Cells)
+			}
+			if m.screen == flameScreen {
+				if m.selBox < -1 || m.selBox >= len(m.boxes) || (m.selBox >= 0 && (m.selX < m.boxes[m.selBox].Start || m.selX >= m.boxes[m.selBox].End)) {
+					t.Fatalf("step %d, %s: box %d of %d is selected, from the time %d", step, did, m.selBox, len(m.boxes), m.selX)
+				}
 			}
 		}
 		check(-1, "the first size")
@@ -169,7 +181,7 @@ func FuzzModel(f *testing.F) {
 					send(frameMsg{request: m.request, geometry: g, pixels: pixels, view: v, screen: m.screen, thread: m.thread, top: m.top,
 						img: image.NewNRGBA(image.Rect(0, 0, pixels.X, pixels.Y))})
 					for _, tx := range m.texts {
-						if tx.Row < 0 || tx.Row >= g.Cells.Y || tx.Col < 0 || tx.Col+tx.Width > g.Cells.X || tx.Width < minLabel {
+						if tx.Row < 0 || tx.Row >= g.Cells.Y || tx.Col < 0 || tx.Col+tx.Width > g.Cells.X || tx.Width < 1 || (tx.Width < minLabel && !tx.Selected) {
 							t.Fatalf("step %d: the name %q is at row %d, cells %d to %d of %v", i/3, tx.S, tx.Row, tx.Col, tx.Col+tx.Width, g.Cells)
 						}
 					}

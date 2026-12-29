@@ -39,9 +39,11 @@ const (
 	headerRows = 2 // without the whole legend
 	helpRows   = 1
 	// gutterWidth is the most cells the threads' names left of the picture
-	// have, and minGutterTerminal the narrowest terminal that has them.
+	// have, and minGutterTerminal the narrowest terminal that has them. A
+	// narrower one has markGutter cells there, for the selection's mark.
 	gutterWidth       = 18
 	minGutterTerminal = 60
+	markGutter        = 2
 	// minPictureRows is what the whole legend leaves the picture.
 	minPictureRows = 4
 )
@@ -99,6 +101,9 @@ type Model struct {
 	bars     [][]profile.Bar // each thread's, under the search
 	order    []int           // the overview's rows: threads, busiest first
 	whole    view.Window
+	// covered is the time each thread's runs cover, and busy how much of
+	// it is outside the waiting group.
+	covered, busy []uint64
 	// loaded is how long reading the file took, shown until touched.
 	loaded  time.Duration
 	touched bool
@@ -117,12 +122,32 @@ type Model struct {
 	// texts is the names written over the picture on screen.
 	texts []view.Text
 
+	// The selection, which the keys move: on the overview a row, an index
+	// into order, and on a flame chart a box, an index into boxes or -1
+	// for none, with the time in it that a move to another depth looks at.
+	sel    int
+	selBox int
+	selX   uint64
+	// keyed is whether a key moved the selection since the mouse last
+	// moved: then the line under the title is the selection's.
+	keyed bool
+	// help is whether the keys are listed over the picture.
+	help bool
+
 	// The search: what both pictures dim everything but, the share of the
 	// sampled time it has, and the line it is typed on while searching.
 	match     *profile.Match
 	share     float64
 	searching bool
 	input     *ntconsole.Editor
+	// What n and N step through: the overview's matches, made when first
+	// asked for, with the one last gone to, or -1; and the open thread's
+	// boxes that match.
+	hits        []hit
+	hitsMade    bool
+	hit         int
+	boxHits     []int
+	boxHitsMade bool
 
 	// A drag: while the left button is held down on the picture, the
 	// window follows the pointer from where each was at the press.
@@ -181,7 +206,7 @@ const noGroup profile.GroupID = -1
 
 // New returns the program for a profile, whose file is called name.
 func New(p *profile.Profile, name string) (*Model, error) {
-	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup}
+	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup, selBox: -1, hit: -1}
 	x0, x1 := ^uint64(0), uint64(0)
 	for i, th := range p.Threads {
 		m.runs[i] = profile.Cover(th.Entries, p.Interval)
@@ -197,8 +222,12 @@ func New(p *profile.Profile, name string) (*Model, error) {
 	m.paint = NewPaint(len(m.grouping.Names))
 	// The busiest threads first, and equally busy ones by their ids.
 	busy := make([]uint64, len(p.Threads))
+	m.covered, m.busy = make([]uint64, len(p.Threads)), busy
 	for _, i := range m.order {
 		busy[i] = profile.Busy(m.runs[i], p, m.grouping)
+		for _, r := range m.runs[i] {
+			m.covered[i] += r.End - r.Start
+		}
 	}
 	sort.SliceStable(m.order, func(a, b int) bool {
 		i, j := m.order[a], m.order[b]
@@ -264,6 +293,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Sequence(m.pic.Close(), tea.Quit)
 		case m.searching:
 			m.searchInput(teaconsole.KeyFrom(v))
+		case m.help:
+			m.help = false // any key takes the list away, and does no more
 		default:
 			cmds = append(cmds, m.handleKey(v))
 		}
@@ -280,12 +311,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.wheel(false)
 		}
 	case tea.MouseMotionMsg:
+		m.keyed = false
 		m.pointAt(v.X-m.gutter, v.Y)
 		m.drag(v.X-m.gutter, v.Button)
 	case tea.MouseClickMsg:
 		m.touched = true
 		m.pointAt(v.X-m.gutter, v.Y)
 		m.grab(v.X-m.gutter, v.Y-m.headerRows(), v.Button)
+		m.clickName(v.X, v.Y-m.headerRows(), v.Button)
 	case tea.MouseReleaseMsg:
 		m.release()
 	case tea.WindowSizeMsg:
@@ -307,6 +340,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.top = top
 		m.request++
 	}
+	// The selected thread stays on screen: the rows follow it.
+	if m.screen == overviewScreen {
+		m.rowsFollow(m.sel)
+	}
 	cmds = append(cmds, m.start())
 	return m, tea.Batch(cmds...)
 }
@@ -322,6 +359,8 @@ func (m *Model) layout() tea.Cmd {
 		m.gutter = len(strconv.Itoa(max(profile.Deepest(m.boxes)-1, 0))) + 1
 	case m.width >= minGutterTerminal:
 		m.gutter = min(m.nameWidth, gutterWidth) + 1
+	case m.width >= view.MinCols+markGutter:
+		m.gutter = markGutter
 	default:
 		m.gutter = 0
 	}
@@ -351,9 +390,17 @@ func (m *Model) maxTop() int {
 	return max(0, m.rows()-m.geometry.Cells.Y)
 }
 
-// scroll moves the rows by delta, as far as they go.
-func (m *Model) scroll(delta int) {
-	if top := min(max(m.top+delta, 0), m.maxTop()); top != m.top {
+// rowsFollow scrolls the rows no further than brings row onto the screen.
+func (m *Model) rowsFollow(row int) {
+	rows := max(m.geometry.Cells.Y, 1)
+	top := m.top
+	switch {
+	case row < top:
+		top = row
+	case row >= top+rows:
+		top = row - rows + 1
+	}
+	if top = max(top, 0); top != m.top {
 		m.top = top
 		m.request++
 	}
@@ -526,6 +573,8 @@ var (
 	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("13"))
 	dimStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	nameStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))
+	// selectedStyle is how the gutter writes what is beside the selection.
+	selectedStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
 )
 
 // clip cuts s to width cells.
@@ -546,14 +595,15 @@ func (m *Model) View() tea.View {
 	}
 	title := titleStyle.Render("flamingo") + clip(fmt.Sprintf("  %s  %s  %s  %s", m.name, subject, view.Clock(m.whole.Span), m.status()), m.width-len("flamingo"))
 
-	// What is under the mouse on the left, with its group in the group's
-	// colour, and the legend on the right, which keeps its place whatever
-	// the detail says.
-	detail, group := m.hover, ""
+	// What is under the mouse on the left, or what is selected, with its
+	// group in the group's colour, and the legend on the right, which
+	// keeps its place whatever the detail says.
+	detail, of := m.detail()
+	group := ""
 	if detail == "" {
 		detail = "move the mouse over the picture to see what is there"
-	} else if m.hoverGroup != noGroup {
-		group = "  " + m.legendEntry(m.hoverGroup)
+	} else if of != noGroup {
+		group = "  " + m.legendEntry(of)
 	}
 	// The legend is beside it, as much as fits, unless it has lines of its
 	// own below.
@@ -574,17 +624,24 @@ func (m *Model) View() tea.View {
 	detailLine = ansi.Truncate(detailLine, m.width, "")
 
 	cells := m.geometry.Cells
-	body := view.Compose(m.pic, cells, m.texts)
+	texts := m.texts
+	if m.help {
+		texts = append(texts[:len(texts):len(texts)], m.helpTexts()...)
+	}
+	body := view.Compose(m.pic, cells, texts)
 	if m.gutter > 0 {
-		labels := m.gutterLabels()
+		labels, selected := m.gutterLabels()
 		rows := strings.Split(body, "\n")
 		for r := range rows {
-			label := ""
+			label, style := "", dimStyle
 			if r < len(labels) {
 				label = labels[r]
 			}
+			if r == selected {
+				style = selectedStyle
+			}
 			pad := strings.Repeat(" ", max(m.gutter-1-lipgloss.Width(label), 0))
-			rows[r] = dimStyle.Render(pad+label) + " " + rows[r]
+			rows[r] = style.Render(pad+label) + " " + rows[r]
 		}
 		body = strings.Join(rows, "\n")
 	}
@@ -660,15 +717,48 @@ func (m *Model) legendEntry(g profile.GroupID) string {
 	return swatch + " " + label.Render(m.grouping.Names[g])
 }
 
-// gutterLabels is what is written left of each row of the picture on
-// screen.
-func (m *Model) gutterLabels() []string {
-	top := m.top
+// shownTop is the first row of the picture on screen, or with none yet, of
+// the one asked for.
+func (m *Model) shownTop() int {
 	if m.on != nil {
-		top = m.on.top
+		return m.on.top
 	}
+	return m.top
+}
+
+// gutterLabels is what is written left of each row of the picture on
+// screen, and which of those rows the selection is on, or -1.
+func (m *Model) gutterLabels() (labels []string, selected int) {
+	top := m.shownTop()
 	if m.screen == flameScreen {
 		return m.flameLabels(top)
 	}
-	return m.overviewLabels(top)
+	return m.overviewLabels(top), m.sel - top
+}
+
+// detail is the line under the title: what is under the mouse, or, where the
+// mouse is over nothing or a key has moved the selection since it moved,
+// what is selected. With it is the group of what it describes, or noGroup.
+func (m *Model) detail() (string, profile.GroupID) {
+	if m.hover != "" && !m.keyed {
+		return m.hover, m.hoverGroup
+	}
+	if s, g := m.describeSelection(); s != "" {
+		return s, g
+	}
+	return m.hover, m.hoverGroup
+}
+
+// describeSelection says what is selected on the screen there is.
+func (m *Model) describeSelection() (string, profile.GroupID) {
+	if m.screen == flameScreen {
+		if m.selBox < 0 {
+			return "", noGroup
+		}
+		return m.describeBox(m.boxes[m.selBox])
+	}
+	thread := m.order[m.sel]
+	th := m.p.Threads[thread]
+	return fmt.Sprintf("thread %s %d  sampled %s  %s %s", th.Name, th.TID,
+		view.Clock(m.covered[thread]), profile.WaitingName, view.Clock(m.covered[thread]-m.busy[thread])), noGroup
 }
