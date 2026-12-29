@@ -38,10 +38,11 @@ func (m *Model) openThread(row int) {
 		return
 	}
 	m.sel = row
+	m.back = append(m.back, m.place)
 	m.thread = m.order[row]
 	m.boxes = profile.Boxes(m.p, m.runs[m.thread])
 	m.boxHits, m.boxHitsMade = nil, false
-	m.savedTop, m.top = m.top, 0
+	m.top = 0
 	m.screen = flameScreen
 	// The root that is on screen is selected, or the thread's first.
 	m.selBox, m.selX = -1, m.win.X0
@@ -57,17 +58,28 @@ func (m *Model) openThread(row int) {
 	m.request++
 }
 
-// back returns from a flame chart to the overview, on the window the flame
-// chart has, at the rows the overview was at.
-func (m *Model) back() {
-	if m.screen != flameScreen {
-		// Esc on the overview clears a search.
-		if m.match != nil {
+// goBack returns to the screen this one was opened from, as it was left. A
+// flame chart and the overview share the window of time: the overview comes
+// back on the window the flame chart has. On the overview, which was opened
+// from nothing, Esc clears a search.
+func (m *Model) goBack() {
+	n := len(m.back)
+	if n == 0 {
+		// On the overview Esc takes away the range, and then the search.
+		switch {
+		case m.ranged:
+			m.ranged = false
+		case m.match != nil:
 			m.apply("")
 		}
 		return
 	}
-	m.screen, m.top = overviewScreen, m.savedTop
+	from := m.place
+	m.place, m.back = m.back[n-1], m.back[:n-1]
+	if from.screen == flameScreen && m.screen == overviewScreen {
+		m.win = from.win
+	}
+	m.boxHits, m.boxHitsMade = nil, false
 	m.request++
 }
 

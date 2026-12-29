@@ -63,6 +63,22 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 		m.next(-1)
 	case "?":
 		m.help = true
+	case "[":
+		if m.timed() {
+			m.markEdge(true)
+		}
+	case "]":
+		if m.timed() {
+			m.markEdge(false)
+		}
+	case " ", "space":
+		if m.screen == overviewScreen {
+			m.toggleMark()
+		}
+	case "a":
+		if m.screen == overviewScreen {
+			m.clearMarks()
+		}
 	case "w":
 		m.hideWaiting = !m.hideWaiting
 		if m.screen == overviewScreen { // a flame chart keeps its waiting boxes
@@ -71,7 +87,7 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		m.openThread(m.sel)
 	case "esc", "backspace":
-		m.back()
+		m.goBack()
 	case "/":
 		m.startSearch()
 	case "g":

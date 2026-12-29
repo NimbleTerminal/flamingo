@@ -48,13 +48,31 @@ const (
 	minPictureRows = 4
 )
 
-// screen is which of the two pictures is shown.
+// screen is which of the screens is shown.
 type screen int
 
 const (
 	overviewScreen screen = iota // every thread over time
 	flameScreen                  // one thread's flame chart
 )
+
+// place is a screen and where it is at: what is shown now, and what Esc
+// goes back to. The model's own is the screen in view.
+type place struct {
+	// The screen, the window on screen and the first row. The window is
+	// of time, on the overview and a flame chart.
+	screen screen
+	win    view.Window
+	top    int
+	// A picture of boxes: on a flame chart its thread, an index into
+	// p.Threads, and the thread's boxes. One box is selected, an index
+	// into boxes or -1 for none, with the x in it that a move to another
+	// depth looks at.
+	thread int
+	boxes  []profile.Box
+	selBox int
+	selX   uint64
+}
 
 // frameMsg carries one rendered picture back to the event loop, with the
 // request it was rendered for and what it shows.
@@ -108,26 +126,29 @@ type Model struct {
 	loaded  time.Duration
 	touched bool
 
-	// What is shown: the screen, the window of time, the first row, and
-	// whether waiting is.
-	screen      screen
-	win         view.Window
-	top         int
+	// What is shown, and the screens that Esc goes back through, the last
+	// first. Whether waiting is shown is the same on all of them.
+	place
+	back        []place
 	hideWaiting bool
-	// The flame chart: its thread, an index into p.Threads, the thread's
-	// boxes, and the row the overview was at, to return to.
-	thread   int
-	boxes    []profile.Box
-	savedTop int
 	// texts is the names written over the picture on screen.
 	texts []view.Text
 
 	// The selection, which the keys move: on the overview a row, an index
-	// into order, and on a flame chart a box, an index into boxes or -1
-	// for none, with the time in it that a move to another depth looks at.
-	sel    int
-	selBox int
-	selX   uint64
+	// into order, and on a picture of boxes a box (place).
+	sel int
+	// What a merged view is of, beside the screen it is opened from: a
+	// range of time, when one is marked, and the threads that are marked,
+	// by their index in p.Threads. With none marked it is every thread.
+	ranged               bool
+	rangeStart, rangeEnd uint64
+	marks                []bool
+	marked               int
+	// A drag that marks a range: the time of the cell it began in, and
+	// whether the pointer has left that cell.
+	marking    bool
+	markFrom   [2]uint64
+	markedMove bool
 	// keyed is whether a key moved the selection since the mouse last
 	// moved: then the line under the title is the selection's.
 	keyed bool
@@ -206,7 +227,9 @@ const noGroup profile.GroupID = -1
 
 // New returns the program for a profile, whose file is called name.
 func New(p *profile.Profile, name string) (*Model, error) {
-	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup, selBox: -1, hit: -1}
+	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup, hit: -1}
+	m.selBox = -1
+	m.marks = make([]bool, len(p.Threads))
 	x0, x1 := ^uint64(0), uint64(0)
 	for i, th := range p.Threads {
 		m.runs[i] = profile.Cover(th.Entries, p.Interval)
@@ -313,13 +336,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMotionMsg:
 		m.keyed = false
 		m.pointAt(v.X-m.gutter, v.Y)
-		m.drag(v.X-m.gutter, v.Button)
+		if m.marking {
+			m.markTo(v.X-m.gutter, v.Button)
+		} else {
+			m.drag(v.X-m.gutter, v.Button)
+		}
 	case tea.MouseClickMsg:
 		m.touched = true
 		m.pointAt(v.X-m.gutter, v.Y)
-		m.grab(v.X-m.gutter, v.Y-m.headerRows(), v.Button)
-		m.clickName(v.X, v.Y-m.headerRows(), v.Button)
+		if marks := v.Button == tea.MouseRight || (v.Button == tea.MouseLeft && v.Mod.Contains(tea.ModAlt)); marks {
+			m.markFromCell(v.X-m.gutter, v.Y-m.headerRows())
+		} else {
+			m.grab(v.X-m.gutter, v.Y-m.headerRows(), v.Button)
+			m.clickName(v.X, v.Y-m.headerRows(), v.Button)
+		}
 	case tea.MouseReleaseMsg:
+		m.marking = false
 		m.release()
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
@@ -348,8 +380,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// headerRows is the lines above the picture.
-func (m *Model) headerRows() int { return headerRows + m.legendLines }
+// headerRows is the lines above the picture: the title, the detail, the
+// whole legend when it is asked for, and the range's ruler when a range is
+// marked on a screen that has time across.
+func (m *Model) headerRows() int { return headerRows + m.legendLines + m.rulerRows() }
+
+// rulerRows is the lines the range's ruler has: one, on a screen of time
+// with a range marked, in a terminal with room for it.
+func (m *Model) rulerRows() int {
+	if m.ranged && m.timed() && m.height > headerRows+helpRows+1 {
+		return 1
+	}
+	return 0
+}
+
+// timed reports whether the screen has time across: the overview and a
+// flame chart.
+func (m *Model) timed() bool { return m.screen == overviewScreen || m.screen == flameScreen }
 
 // layout gives the gutter and the whole legend their room, and the picture
 // the rest, telling the picture when that has changed.
@@ -366,7 +413,7 @@ func (m *Model) layout() tea.Cmd {
 	}
 	m.legendLines = 0
 	if m.wholeLegend {
-		m.legendLines = min(len(m.legendWrapped(m.width)), max(m.height-headerRows-helpRows-minPictureRows, 0))
+		m.legendLines = min(len(m.legendWrapped(m.width)), max(m.height-headerRows-m.rulerRows()-helpRows-minPictureRows, 0))
 	}
 	cols, rows := max(0, m.width-m.gutter), max(0, m.height-m.headerRows()-helpRows)
 	if m.width == 0 || (cols == m.picCols && rows == m.picRows) {
@@ -563,8 +610,14 @@ func (m *Model) status() string {
 	if s := m.searchStatus(); s != "" {
 		parts = append(parts, s)
 	}
+	if m.ranged {
+		parts = append(parts, "range "+m.rangeText())
+	}
+	if m.marked > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d threads marked", m.marked, len(m.order)))
+	}
 	if m.win != m.whole {
-		parts = append(parts, view.Clock(m.win.X0-m.whole.FileX0)+" to "+view.Clock(m.win.X0+m.win.Span-m.whole.FileX0))
+		parts = append(parts, "showing "+view.Clock(m.win.X0-m.whole.FileX0)+" to "+view.Clock(m.win.X0+m.win.Span-m.whole.FileX0))
 	}
 	return strings.Join(parts, "  ")
 }
@@ -622,6 +675,9 @@ func (m *Model) View() tea.View {
 		detailLine += strings.Repeat(" ", max(m.width-lipgloss.Width(detailLine)-lipgloss.Width(legend), 2)) + legend
 	}
 	detailLine = ansi.Truncate(detailLine, m.width, "")
+	if m.rulerRows() > 0 {
+		whole += m.ruler() + "\n"
+	}
 
 	cells := m.geometry.Cells
 	texts := m.texts
@@ -641,7 +697,7 @@ func (m *Model) View() tea.View {
 				style = selectedStyle
 			}
 			pad := strings.Repeat(" ", max(m.gutter-1-lipgloss.Width(label), 0))
-			rows[r] = style.Render(pad+label) + " " + rows[r]
+			rows[r] = style.Render(pad+label) + m.markCell(r) + rows[r]
 		}
 		body = strings.Join(rows, "\n")
 	}
