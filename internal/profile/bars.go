@@ -18,9 +18,15 @@ type Bar struct {
 // runs that touch and have the same group and the same Matched. With no
 // search, a nil m, everything is matched.
 func Bars(p *Profile, runs []Run, g *Grouping, m *Match) []Bar {
+	return BarsWhere(p, runs, g, m.Stack)
+}
+
+// BarsWhere is Bars with Matched said of each run's stack by lit: for a
+// rule that is more than a search.
+func BarsWhere(p *Profile, runs []Run, g *Grouping, lit func(StackID) bool) []Bar {
 	var bars []Bar
 	for _, r := range runs {
-		b := Bar{Start: r.Start, End: r.End, Group: g.OfStack(p, r.Stack), Matched: m.Stack(r.Stack)}
+		b := Bar{Start: r.Start, End: r.End, Group: g.OfStack(p, r.Stack), Matched: lit(r.Stack)}
 		if n := len(bars); n > 0 && bars[n-1].End == b.Start && bars[n-1].Group == b.Group && bars[n-1].Matched == b.Matched {
 			bars[n-1].End = b.End
 			continue

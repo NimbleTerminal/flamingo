@@ -174,6 +174,11 @@ type Model struct {
 	marking    bool
 	markFrom   [2]uint64
 	markedMove bool
+	// The module whose functions stay lit while the rest are dimmed: its
+	// path, which functions are in it, by FuncID, and whether it is on.
+	module    string
+	inModule  []bool
+	moduleOff bool
 	// keyed is whether a key moved the selection since the mouse last
 	// moved: then the line under the title is the selection's.
 	keyed bool
@@ -311,8 +316,33 @@ func New(p *profile.Profile, name string) (*Model, error) {
 func (m *Model) rebar() {
 	m.bars = make([][]profile.Bar, len(m.runs))
 	for i := range m.runs {
-		m.bars[i] = profile.Bars(m.p, m.runs[i], m.grouping, m.match)
+		m.bars[i] = profile.BarsWhere(m.p, m.runs[i], m.grouping, m.litStack)
 	}
+}
+
+// SetModule names the module that is the program's own: everything outside
+// it is dimmed, until m is pressed. An empty path is no module.
+func (m *Model) SetModule(path string) {
+	m.inModule = profile.InModule(m.p, path)
+	m.module = strings.TrimSuffix(strings.TrimSpace(path), "/")
+	m.rebar()
+	m.request++
+}
+
+// lit reports whether a function keeps its colour: it matches the search
+// there is, and is in the module there is. What is not lit is dimmed.
+func (m *Model) lit(f profile.FuncID) bool {
+	return m.match.Func(f) && (m.moduleOff || m.inModule == nil || m.inModule[f])
+}
+
+// litStack is lit for a stretch of the overview, by its stack: a matching
+// function is anywhere on the stack, and the function it ends in, which
+// the stretch is coloured by, is in the module.
+func (m *Model) litStack(s profile.StackID) bool {
+	if !m.match.Stack(s) {
+		return false
+	}
+	return m.moduleOff || m.inModule == nil || (s != profile.NoStack && m.inModule[m.p.Stacks[s].Func])
 }
 
 // Loaded tells the program how long reading the file took, which the title
@@ -565,7 +595,7 @@ func (m *Model) start() tea.Cmd {
 // spansFor is the engine's spans of the screen there is, for the view v.
 func (m *Model) spansFor(v ntspanmap.View) []ntspanmap.Span {
 	if m.boxed() {
-		return FlameSpans(m.boxes, m.grouping, m.match, m.paint, v)
+		return FlameSpans(m.boxes, m.grouping, m.lit, m.paint, v)
 	}
 	return OverviewSpans(m.bars, m.order, m.grouping.Waiting, m.paint, v, m.hideWaiting)
 }
@@ -658,6 +688,9 @@ func (m *Model) status() string {
 	var parts []string
 	if s := m.searchStatus(); s != "" {
 		parts = append(parts, s)
+	}
+	if m.inModule != nil && !m.moduleOff {
+		parts = append(parts, "outside "+m.module+" dimmed")
 	}
 	if !m.timed() {
 		return strings.Join(parts, "  ") // a merged screen's title has said what it is of

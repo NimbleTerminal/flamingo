@@ -127,3 +127,70 @@ func TestTheModelsRenderDrawsWhatIsAskedFor(t *testing.T) {
 	}
 	check("after a resize", f, 0, 1*ms, m.paint.Colors[main])
 }
+
+// The merged graph goes through the same render: a box is in its group's
+// colour and as wide as its share of the selection, and there is nothing
+// below a box that calls nothing. A search dims the rest, and without
+// waiting the picture is of what is left.
+func TestTheMergedGraphIsDrawn(t *testing.T) {
+	m, err := New(readProfile(t, "small.json"), "small.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 13})
+	m.Update(render(t, m))
+	main, waiting := m.grouping.Of[m.p.Stacks[m.p.Threads[0].Entries[0].Stack].Func], m.grouping.Waiting
+	background := [4]uint8{backgroundColor[0], backgroundColor[1], backgroundColor[2], 255}
+	check := func(what string, f frameMsg, row int, x uint64, want [4]uint8) {
+		t.Helper()
+		if got := pixel(f, row, x); !near(got, want) {
+			t.Errorf("%s, row %d at %d ns of the selection: %v, want %v", what, row, x, got, want)
+		}
+	}
+
+	// Of 12 ms: runtime.futex for 7, then main.main for 5 with main.work
+	// under its first 4.
+	press(m, "f")
+	f := render(t, m)
+	check("the graph", f, 0, 3*ms, m.paint.Colors[waiting])
+	check("the graph", f, 0, 9*ms, m.paint.Colors[main])
+	check("the graph", f, 1, 9*ms, m.paint.Colors[main])
+	check("the graph", f, 1, 3*ms, background)
+	check("the graph", f, 1, 11*ms+ms/2, background)
+	check("the graph", f, 2, 9*ms, background)
+	m.Update(f)
+	if m.on.screen != graphScreen || len(m.texts) != 3 {
+		t.Errorf("the graph's frame left screen %d and the names %v", m.on.screen, texts(m))
+	}
+
+	search(m, "work")
+	f = render(t, m)
+	check("under a search", f, 0, 3*ms, m.paint.Colors[m.paint.Layer(waiting, true)])
+	check("under a search", f, 0, 9*ms, m.paint.Colors[m.paint.Layer(main, true)])
+	check("under a search", f, 1, 9*ms, m.paint.Colors[main])
+	m.Update(f)
+
+	// Without waiting it is main's 5 ms, and zoomed into main.work its 4.
+	press(m, "w")
+	f = render(t, m)
+	check("without waiting", f, 0, 4*ms+ms/2, m.paint.Colors[m.paint.Layer(main, true)])
+	check("without waiting", f, 1, 2*ms, m.paint.Colors[main])
+	check("without waiting", f, 1, 4*ms+ms/2, background)
+	m.Update(f)
+	press(m, "down", "enter")
+	f = render(t, m)
+	check("zoomed", f, 1, 3*ms+ms*9/10, m.paint.Colors[main])
+	m.Update(f)
+
+	// A function's callers and callees, and back on the overview.
+	press(m, "c")
+	f = render(t, m)
+	check("main.work's callers", f, 0, 2*ms, m.paint.Colors[m.paint.Layer(main, true)])
+	check("main.work", f, 1, 2*ms, m.paint.Colors[main])
+	check("main.work's callees", f, 2, 2*ms, background)
+	m.Update(f)
+	press(m, "esc", "esc", "esc")
+	f = render(t, m)
+	check("the overview again", f, 0, 1*ms, m.paint.Colors[main])
+}

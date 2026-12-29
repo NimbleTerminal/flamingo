@@ -10,6 +10,10 @@ Project rules and architectural invariants for agents and humans working on
    `waiting (by name)` (`profile.WaitingName`). Where a thread was not
    sampled the picture is empty: `profile.Cover` leaves a hole between two
    samples that are too far apart and never draws across it.
+   A merged screen has no time across and never looks as if it had: its
+   title says what was added up, of which threads and what range, how much
+   time was sampled, and whether waiting is left out
+   (`ui.mergedSubject`).
 2. **The core knows no GPU and no terminal.**
    `internal/ffprofile` and `internal/profile` are plain Go, tested with
    plain tests. `internal/view` knows the picture and nothing of profiles.
@@ -67,7 +71,7 @@ Project rules and architectural invariants for agents and humans working on
 | `internal/ffprofile/` | The reader of Firefox Profiler JSON |
 | `internal/profile/` | The model, `Cover`, groups, flame boxes, overview bars, search, and a selection's time added up: `Weigh`, the merged tree and its inverse, the function table, callers and callees. No GPU |
 | `internal/view/` | The window of time, the GPU scene, `Rows`, `Labels`, `Compose`. `window.go` and `scene.go` are adapted from ntspanmap's example viewer |
-| `internal/ui/` | The Bubble Tea model: the two screens, the paint, the column sampler, the legend, the search line |
+| `internal/ui/` | The Bubble Tea model: the overview and a flame chart, the selection (`range.go`), the merged screens (`merged.go`), the paint, the column sampler, the legend, the search line |
 | `internal/tools/slice/` | Cuts a scrubbed fixture out of a real capture |
 | `internal/tools/notices/` | Writes `THIRD_PARTY_NOTICES.md` |
 | `testdata/` | `small.json`, written by hand, and `chronon-slice.json`, cut from a real capture. `local/` is ignored |

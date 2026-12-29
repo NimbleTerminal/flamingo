@@ -194,7 +194,7 @@ func TestFlameSpansDimWhatDoesNotMatch(t *testing.T) {
 	G := uint16(len(l.g.Names))
 	boxes := profile.Boxes(l.p, l.runs[0])
 	main := uint16(l.g.Of[boxes[0].Func])
-	got := FlameSpans(boxes, l.g, profile.NewMatch(l.p, "work"), paint, fine(2))
+	got := FlameSpans(boxes, l.g, profile.NewMatch(l.p, "work").Func, paint, fine(2))
 	want := []ntspanmap.Span{
 		{Start: 0, End: 5 * ms, Y: 0, Size: 1, Layer: G + main}, // main.main does not match
 		{Start: 0, End: 2 * ms, Y: -1, Size: 1, Layer: main},
@@ -208,7 +208,7 @@ func TestFlameSpansDimWhatDoesNotMatch(t *testing.T) {
 			t.Errorf("span %d is %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	for _, s := range FlameSpans(boxes, l.g, nil, paint, fine(2)) {
+	for _, s := range FlameSpans(boxes, l.g, (*profile.Match)(nil).Func, paint, fine(2)) {
 		if s.Layer >= G {
 			t.Errorf("with no search the span %+v is on a twin layer", s)
 		}
@@ -216,7 +216,7 @@ func TestFlameSpansDimWhatDoesNotMatch(t *testing.T) {
 	// Only the depths of the view are made.
 	deeper := fine(1)
 	deeper.Y0 = -1
-	if got := FlameSpans(boxes, l.g, nil, paint, deeper); len(got) != 2 || got[0].Y != -1 {
+	if got := FlameSpans(boxes, l.g, (*profile.Match)(nil).Func, paint, deeper); len(got) != 2 || got[0].Y != -1 {
 		t.Errorf("depth 1 alone: %+v, want the two boxes of main.work", got)
 	}
 }

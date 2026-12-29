@@ -3,7 +3,10 @@
 
 package profile
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestGroupName(t *testing.T) {
 	for _, tc := range []struct {
@@ -123,5 +126,36 @@ func TestRunAtAndBoxAt(t *testing.T) {
 		if ok != tc.ok || (ok && b.Func != tc.want) {
 			t.Errorf("BoxAt(depth %d, x %d) = %v, %v; want function %d, %v", tc.depth, tc.x, b, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// A function is in a module when its package is the module's path or under
+// it, and Go's main package is taken to be the module's own.
+func TestInModule(t *testing.T) {
+	p := &Profile{Funcs: []Func{
+		{Name: "github.com/a/b.Run"}, {Name: "github.com/a/b/internal/x.(*T).M"}, {Name: "github.com/a/bc.Run"},
+		{Name: "github.com/a.Run"}, {Name: "main.main"}, {Name: "runtime.futex"}, {Name: "memcpy", File: "libc.so.6"}, {Name: ""},
+	}}
+	want := []bool{true, true, false, false, true, false, false, false}
+	for _, module := range []string{"github.com/a/b", "github.com/a/b/", " github.com/a/b "} {
+		if got := InModule(p, module); !reflect.DeepEqual(got, want) {
+			t.Errorf("InModule(%q) = %v, want %v", module, got, want)
+		}
+	}
+	if got := InModule(p, ""); got != nil {
+		t.Errorf("with no module InModule = %v, want nil: no module to be in", got)
+	}
+}
+
+// BarsWhere is Bars with any rule for what is lit.
+func TestBarsWhere(t *testing.T) {
+	// printer 5 ms, futex 3 ms, printer 2 ms.
+	p, runs := groupingProfile(1, 5, 2, 3, 1, 2)
+	g := NewGrouping(p, runs, 12)
+	printer := g.Of[1]
+	lit := func(s StackID) bool { return s != NoStack && p.Stacks[s].Func == 1 }
+	want := []Bar{{0, 5 * ms, printer, true}, {5 * ms, 8 * ms, g.Waiting, false}, {8 * ms, 10 * ms, printer, true}}
+	if got := BarsWhere(p, runs[0], g, lit); !reflect.DeepEqual(got, want) {
+		t.Errorf("bars %+v\nwant %+v", got, want)
 	}
 }

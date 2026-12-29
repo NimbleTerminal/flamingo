@@ -100,7 +100,7 @@ func (m *Model) merge() *merged {
 	}
 	of.span = "all " + view.Clock(m.whole.Span)
 	if m.ranged {
-		of.span = m.rangeText()
+		of.span = view.Clock(m.rangeStart-m.whole.FileX0) + " to " + view.Clock(m.rangeEnd-m.whole.FileX0)
 	}
 	return of
 }
@@ -303,11 +303,16 @@ func (m *Model) mergedSubject() string {
 	case m.screen == tableScreen:
 		what = "functions"
 	case m.screen == sandwichScreen:
-		what = "callers and callees of " + ShortName(m.funcName(m.fn))
+		what = "callers and callees"
 	}
 	s := fmt.Sprintf("%s  %s  %s  %s sampled", what, m.of.threads, m.of.span, view.Clock(m.of.w.Total))
 	if m.hideWaiting {
-		s += "  without " + profile.WaitingName
+		s += " without " + profile.WaitingName
+	}
+	// The function comes last: a narrow title is cut from its end, and the
+	// function is also the row numbered 0.
+	if m.screen == sandwichScreen {
+		s += "  of " + ShortName(m.funcName(m.fn))
 	}
 	return s
 }
@@ -367,7 +372,7 @@ func (m *Model) tableLines(width, height int) []string {
 		if i == m.row {
 			mark, style = view.SelectedMark+" ", nameStyle.Bold(true)
 		}
-		if !m.match.Func(r.Func) {
+		if !m.lit(r.Func) {
 			style = dimStyle
 		}
 		group := m.grouping.Of[r.Func]

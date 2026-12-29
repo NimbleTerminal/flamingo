@@ -90,7 +90,10 @@ func FuzzModel(f *testing.F) {
 			t.Fatal(err)
 		}
 		defer m.Close()
-		keys := []string{"+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " ",
+		if which >= 128 {
+			m.SetModule([]string{"go", "main", "runtime/internal", "no/such/module"}[int(which)%4])
+		}
+		keys := []string{"m", "+", "-", "left", "right", "up", "down", "pgup", "pgdown", "0", "w", "g", "/", "enter", "esc", "backspace", "a", "(", "=", "h", "l", "j", "k", " ",
 			"n", "N", "?", ",", ".", "<", ">",
 			"f", "t", "c", "i", "s", "[", "]", "a", "f", "t", "c"}
 		send := func(msg tea.Msg) { m.Update(msg) }

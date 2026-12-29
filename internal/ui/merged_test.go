@@ -82,7 +82,7 @@ func TestFOpensTheMergedGraphOfTheSelection(t *testing.T) {
 		press(m, "left")
 	}
 	press(m, "]", "f") // the first sixteenth: 2.5625 ms
-	wantTitle(t, m, "of a range", "2 threads  0 ns to 2.56 ms (2.56 ms)", "3.12 ms sampled")
+	wantTitle(t, m, "of a range", "2 threads  0 ns to 2.56 ms  3.12 ms sampled")
 	press(m, "esc", "esc", "0")
 	arrive(t, m)
 
@@ -100,7 +100,7 @@ func TestFOpensTheMergedGraphOfTheSelection(t *testing.T) {
 func TestWLeavesWaitingOutOfTheMergedGraph(t *testing.T) {
 	m := smallModel(t, 160, 13)
 	press(m, "f", "w")
-	wantTitle(t, m, "without waiting", "5.00 ms sampled  without waiting (by name)")
+	wantTitle(t, m, "without waiting", "5.00 ms sampled without waiting (by name)")
 	wantBoxes(t, m, "without waiting", "0 main.main 0-5", "1 main.work 0-4")
 	press(m, "t")
 	if got := lines(m); !strings.Contains(got[0], "without waiting (by name)") || strings.Contains(strings.Join(got[headerRows:], "\n"), "runtime.futex") {
@@ -356,7 +356,7 @@ func TestCCallersAndCallees(t *testing.T) {
 		t.Fatalf("after c the screen is %d", m.screen)
 	}
 	arrive(t, m)
-	wantTitle(t, m, "of main.work", "callers and callees of main.work  2 threads  all 41.00 ms  12.00 ms sampled")
+	wantTitle(t, m, "of main.work", "callers and callees  2 threads  all 41.00 ms  12.00 ms sampled  of main.work")
 	wantBoxes(t, m, "of main.work", "0 main.main 0-4", "1 main.work 0-4")
 	if name, _ := selected(m); name != "main.work" || m.mid != 1 {
 		t.Errorf("%s is selected and the function's row is %d, want main.work on row 1", name, m.mid)
@@ -376,14 +376,14 @@ func TestCCallersAndCallees(t *testing.T) {
 	}
 	// Enter on the caller is its callers and callees.
 	press(m, "enter")
-	wantTitle(t, m, "of main.main", "callers and callees of main.main")
+	wantTitle(t, m, "of main.main", "12.00 ms sampled  of main.main")
 	wantBoxes(t, m, "of main.main", "0 main.main 0-5", "1 main.work 0-4")
 	press(m, "enter", "c") // on the function itself: nothing more
 	if len(m.back) != 3 {
 		t.Errorf("%d screens to go back through, want the overview, the table and main.work's", len(m.back))
 	}
 	press(m, "esc")
-	wantTitle(t, m, "back", "callers and callees of main.work")
+	wantTitle(t, m, "back", "12.00 ms sampled  of main.work")
 	press(m, "esc")
 	if m.screen != tableScreen || m.row != 1 {
 		t.Errorf("after Esc: screen %d, row %d; want the table where it was", m.screen, m.row)
@@ -398,7 +398,7 @@ func TestCCallersAndCallees(t *testing.T) {
 
 	// From a box of a flame chart, of its thread.
 	press(m, "enter", "down", "c")
-	wantTitle(t, m, "from a flame chart", "callers and callees of main.work  thread main 11", "5.00 ms sampled")
+	wantTitle(t, m, "from a flame chart", "callers and callees  thread main 11", "5.00 ms sampled  of main.work")
 	press(m, "esc")
 	if m.screen != flameScreen {
 		t.Errorf("after Esc the screen is %d", m.screen)

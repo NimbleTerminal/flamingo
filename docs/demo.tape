@@ -76,5 +76,36 @@ Sleep 2.4s
 Type "0"
 Sleep 1.8s
 
+# 6. Mark the middle of the profile as a range, and add it up: the merged
+#    flame graph of that stretch, and the same without the waiting.
+Escape
+Sleep 600ms
+Type "+"
+Sleep 600ms
+Type "["
+Type "]"
+Sleep 600ms
+Type "-"
+Sleep 1.8s
+Type "f"
+Wait+Screen /enter zoom/
+Sleep 2.4s
+Type "w"
+Wait+Screen /without waiting/
+Sleep 2.4s
+Screenshot dist/demo-merged.png
+
+# 7. Its functions as a table, and one function's callers and callees.
+Type "t"
+Wait+Screen /s sort/
+Sleep 2.4s
+Down
+Sleep 400ms
+Down
+Sleep 400ms
+Type "c"
+Wait+Screen /its callers/
+Sleep 2.8s
+
 Type "q"
 Sleep 300ms

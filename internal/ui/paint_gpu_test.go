@@ -91,7 +91,7 @@ func TestTheTwoPicturesOfSmall(t *testing.T) {
 
 	// Thread 0's flame chart under the search "work".
 	m := profile.NewMatch(l.p, "work")
-	img = draw(FlameSpans(profile.Boxes(l.p, l.runs[0]), l.g, m, paint, v), paint.Style(false))
+	img = draw(FlameSpans(profile.Boxes(l.p, l.runs[0]), l.g, m.Func, paint, v), paint.Style(false))
 	dim := paint.Colors[paint.Layer(main, true)]
 	if got := at(img, 0, 2500_000); !near(got, dim) {
 		t.Errorf("flame, depth 0 at 2.5 ms: %v, want main dimmed %v", got, dim)

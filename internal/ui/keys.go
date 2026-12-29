@@ -112,6 +112,13 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 		if f, ok := m.selectedFunc(); ok && (m.screen != sandwichScreen || f != m.fn) {
 			m.open(sandwichScreen, f)
 		}
+	case "m":
+		if m.inModule != nil {
+			m.moduleOff = !m.moduleOff
+			m.rebar()
+			m.texts = m.names()
+			m.request++
+		}
 	case "i":
 		if m.screen == graphScreen {
 			m.inverted = !m.inverted
@@ -364,6 +371,9 @@ func (m *Model) helpKeys() []string {
 			"f  t             the range and the marked threads, merged: graph, functions",
 		}, common...)
 		keys = append(keys, "esc              clear the range, and then the search")
+	}
+	if m.inModule != nil {
+		keys = append(keys, "m                dim, or not, what is outside "+m.module)
 	}
 	return append(keys, "q                quit")
 }

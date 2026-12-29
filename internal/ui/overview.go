@@ -85,7 +85,7 @@ type hit struct {
 }
 
 // overviewHits is the overview's matches, in time order, and of those that
-// start together by row. Bars that touch are one match, whatever their
+// start together by row. Runs that touch are one match, whatever their
 // groups.
 func (m *Model) overviewHits() []hit {
 	if m.hitsMade {
@@ -95,17 +95,19 @@ func (m *Model) overviewHits() []hit {
 	if m.match == nil {
 		return nil
 	}
+	// From the runs, not the bars: a bar is also dimmed for being outside
+	// the module, and is still a match.
 	for row, thread := range m.order {
 		first := len(m.hits)
-		for _, b := range m.bars[thread] {
-			if !b.Matched {
+		for _, r := range m.runs[thread] {
+			if !m.match.Stack(r.Stack) {
 				continue
 			}
-			if n := len(m.hits); n > first && m.hits[n-1].end == b.Start {
-				m.hits[n-1].end = b.End
+			if n := len(m.hits); n > first && m.hits[n-1].end == r.Start {
+				m.hits[n-1].end = r.End
 				continue
 			}
-			m.hits = append(m.hits, hit{start: b.Start, end: b.End, row: row})
+			m.hits = append(m.hits, hit{start: r.Start, end: r.End, row: row})
 		}
 	}
 	sort.SliceStable(m.hits, func(i, j int) bool { return m.hits[i].start < m.hits[j].start })

@@ -22,9 +22,13 @@ engine, and is the same program in a terminal and, built for
   with its name where it fits.
 - **A selection** that the keys move: a thread on the overview, a box on a
   flame chart.
-- **A search** by function name dims everything else on both, and says how
-  many functions match and what share of the sampled time they are on the
-  stack for.
+- **The time added up**, of a range of time and of the threads you mark on
+  those two: a flame graph of the stacks merged by function, a table of the
+  functions with their own time and their total, and one function's callers
+  and callees. Other viewers add up the whole file; here it is the stretch
+  you are looking at.
+- **A search** by function name dims everything else, and says how many
+  functions match and what share of the time they are on the stack for.
 
 It reads Firefox Profiler JSON, which
 [Chronon](https://github.com/hudson-trading/chronon) writes. It is an
@@ -33,7 +37,7 @@ exploration: small, and expected to change.
 [**Try it in your browser →**](https://nimbleterminal.github.io/flamingo/) · [Guide](./GUIDE.md) · [Changelog](./CHANGELOG.md) · [Architecture & Invariants](./AGENTS.md)
 
 <p>
-  <a href="https://nimbleterminal.github.io/flamingo/"><img src="docs/media/demo.gif" alt="flamingo in a terminal on three threads of gofmt: the overview, every group's colour, the overview without waiting, one thread's flame chart with names in its boxes, zoomed, searched for printer, and back" width="840"></a>
+  <a href="https://nimbleterminal.github.io/flamingo/"><img src="docs/media/demo.gif" alt="flamingo in a terminal on three threads of gofmt: the overview, every group's colour, the overview without waiting, one thread's flame chart with names in its boxes, zoomed, searched for printer, and back; then a range of time marked and added up as a merged flame graph, without waiting, as a table of functions, and as one function's callers and callees" width="840"></a>
 </p>
 
 The recording is flamingo in a terminal on its sample, three threads of
@@ -83,6 +87,7 @@ Open it:
 
 ```sh
 flamingo profile.json
+flamingo --module github.com/you/app profile.json    # dim what is not yours
 task run                    # the sample in this repository
 task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 ```
@@ -90,7 +95,7 @@ task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 | Key | What it does |
 | --- | --- |
 | `+` `-`, or the wheel | zoom in and out in time |
-| `←` `→` (`h` `l`), or drag | move earlier and later |
+| `←` `→` (`h` `l`), or drag | move earlier and later; on a merged picture, select the box before or after |
 | `↑` `↓` (`k` `j`), `PgUp` `PgDn` | select a thread; on a flame chart, the selected box's caller or callee |
 | `,` `.` | on a flame chart, select the box before or after at the same depth |
 | `0` | the whole profile |
@@ -99,6 +104,14 @@ task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 | `/` | search: type part of a function's name, then `Enter` |
 | `n` `N` | go to the next or the previous match of the search |
 | `w` | hide or show waiting, on the overview |
+| `[` `]`, or a drag with the right button or with `Alt` | mark a range of time: its start at the left edge of the screen, its end at the right |
+| `Space`, `a` | on the overview, mark the selected thread; take every mark away |
+| `f` | the merged flame graph of the range and the marked threads; from a flame chart, of its thread |
+| `t` | their functions, as a table |
+| `c` | callers and callees of the selected function |
+| on the merged graph: `Enter`, `Esc`, `i` | zoom into the selected box, back out, invert |
+| on the table: `s`, `Enter` | order by own time, total or name; search for the selected function |
+| `m` | with `--module`, dim what is outside the module, or not |
 | `g` | show the whole legend, every group, on lines of its own; again to fold it |
 | `?` | list the keys of the screen in view |
 | `q` | quit |
@@ -116,23 +129,23 @@ is sent nowhere.
 | Part | What it does |
 | --- | --- |
 | `internal/ffprofile` | Reads the JSON into threads, functions, stacks and samples. Refuses what it does not know |
-| `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search. Also a selection's time added up by stack, which no screen shows yet: a merged tree, a function table, callers and callees. No GPU and no terminal |
+| `internal/profile` | What the pictures are made from: the time each sample covers, the groups, a thread's bars and flame boxes, a search, and a selection's time added up by stack: a merged tree, a function table, callers and callees. No GPU and no terminal |
 | `internal/view` | The window of time, the GPU scene, a view with a row for each terminal row, and where names go over the picture |
-| `internal/ui` | The program: a Bubble Tea model with the two screens, the legend and the search |
+| `internal/ui` | The program: a Bubble Tea model with the screens, the selection, the legend and the search |
 | `cmd/flamingo` | Reads the file, or in a browser takes it from the page, and runs the program |
 | `web/`, `scripts/` | The browser page, and its checks |
 
 A profile says when each sample was taken, not how long it stands for. A
 sample is drawn until the next one on its thread unless the two are too far
 apart; then the time between is left empty, because nothing is known of it
-([guide](./GUIDE.md#7-how-long-a-sample-lasts)).
+([guide](./GUIDE.md#11-how-long-a-sample-lasts)).
 
 The picture is the engine's: flamingo hands ntspanmap spans, one layer for
 each group and one more for its dimmed twin, and the GPU adds them up and
 colours them. Names are terminal text written over the picture's cells.
 Zoomed out, a column of the picture is longer than many samples, so each
 column of a row is drawn in one group's colour
-([guide](./GUIDE.md#8-one-colour-to-a-column)).
+([guide](./GUIDE.md#12-one-colour-to-a-column)).
 
 ## Testing
 
@@ -171,8 +184,10 @@ capture.
   of its own.
 - **Recorded profiles only.** No live profiles, and no control of the
   profiler.
-- **No merged views.** No flame graph of all time, top functions, callers
-  and callees, or difference of two profiles.
+- **No difference of two profiles**, and nothing is written out: the merged
+  views are on screen only.
+- **`--module` is the terminal's.** The browser page has no way to name a
+  module yet.
 - **Python's states** (the GIL, garbage collection, exceptions) and the
   profile's markers are not read.
 - **The whole file is in memory.** A capture of 2 seconds and 61 threads is

@@ -169,11 +169,12 @@ func OverviewSpans(bars [][]profile.Bar, order []int, waiting profile.GroupID, p
 
 // FlameSpans returns the engine's spans of a thread's flame chart for the
 // view v: a box at depth d is a span at the y value −d on its function's
-// group's layer, or the twin's where the function does not match the search.
+// group's layer, or the twin's where the function is not lit: it does not
+// match the search, say.
 // Only the depths and the time the view shows are made, and each column of a
 // row is of one layer: what matches before what does not, then the most
 // time. boxes are as profile.Boxes sorts them.
-func FlameSpans(boxes []profile.Box, g *profile.Grouping, m *profile.Match, p Paint, v ntspanmap.View) []ntspanmap.Span {
+func FlameSpans(boxes []profile.Box, g *profile.Grouping, lit func(profile.FuncID) bool, p Paint, v ntspanmap.View) []ntspanmap.Span {
 	s := newSampler(v)
 	end := v.X0 + uint64(v.W)*v.CellWidth
 	for y := v.Y0 + int64(v.H) - 1; y >= v.Y0; y-- {
@@ -185,7 +186,7 @@ func FlameSpans(boxes []profile.Box, g *profile.Grouping, m *profile.Match, p Pa
 		for i := firstBox(boxes, depth, v.X0); i < len(boxes) && boxes[i].Depth == depth && boxes[i].Start < end; i++ {
 			b := boxes[i]
 			rank := uint8(0)
-			if m.Func(b.Func) {
+			if lit(b.Func) {
 				rank = 1
 			}
 			s.add(b.Start, b.End, p.Layer(g.Of[b.Func], rank == 0), rank)

@@ -1,8 +1,9 @@
 # flamingo guide
 
 flamingo shows a recorded profile in a terminal, or a browser tab: every
-thread over time, and one thread's flame chart. This guide goes from making a
-profile to reading both screens, and says what each thing on them means and
+thread over time, one thread's flame chart, and, of any range of time and any
+threads you pick on those, the time added up. This guide goes from making a
+profile to reading each screen, and says what each thing on them means and
 what it does not.
 
 1. [What a profile is, and what flamingo shows of it](#1-what-a-profile-is-and-what-flamingo-shows-of-it)
@@ -10,11 +11,15 @@ what it does not.
 3. [The overview](#3-the-overview)
 4. [A thread's flame chart](#4-a-threads-flame-chart)
 5. [Search](#5-search)
-6. [Colours and groups](#6-colours-and-groups)
-7. [How long a sample lasts](#7-how-long-a-sample-lasts)
-8. [One colour to a column](#8-one-colour-to-a-column)
-9. [In a browser](#9-in-a-browser)
-10. [Limits worth knowing](#10-limits-worth-knowing)
+6. [A selection: a range of time, and threads](#6-a-selection-a-range-of-time-and-threads)
+7. [The merged flame graph](#7-the-merged-flame-graph)
+8. [The functions](#8-the-functions)
+9. [Callers and callees](#9-callers-and-callees)
+10. [Colours and groups](#10-colours-and-groups)
+11. [How long a sample lasts](#11-how-long-a-sample-lasts)
+12. [One colour to a column](#12-one-colour-to-a-column)
+13. [In a browser](#13-in-a-browser)
+14. [Limits worth knowing](#14-limits-worth-knowing)
 
 ## 1. What a profile is, and what flamingo shows of it
 
@@ -23,17 +28,19 @@ each thread, the stack of functions it was in: the function that was running,
 the one that called it, and so on down to where the thread began. A profile
 is those samples.
 
-flamingo draws them along time. It does not add them up: there is no table of
-the functions that took the most time, and no flame graph of the whole run.
-It answers two questions by looking:
+flamingo draws them along time first, and adds them up when asked:
 
 - **Which threads were busy, and when?** The overview.
 - **What was this thread doing then?** Its flame chart.
+- **Where did the time go, in this stretch, on these threads?** The merged
+  flame graph, the table of functions, and a function's callers and callees.
+  Other viewers add up the whole file. Here it is whatever you marked on the
+  first two screens, and the whole file only if you marked nothing.
 
 Everything on screen is the profile's own samples, with two exceptions that
 are guesses and say so: which functions count as waiting
-([section 6](#6-colours-and-groups)), and how long a sample stands for
-([section 7](#7-how-long-a-sample-lasts)).
+([section 10](#10-colours-and-groups)), and how long a sample stands for
+([section 11](#11-how-long-a-sample-lasts)).
 
 ## 2. Make a profile
 
@@ -78,7 +85,7 @@ flamingo  profile.json  61 threads  2.024 s
 thread gofmt 1929873  1.204 s  go/printer.(*printer).expr  15 frames  ■ go/printer     ■ waiting (by name)  ■ other  +11 more (g)
      gofmt 1929873 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
      gofmt 1929884 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
-+/- zoom  ←/→ pan  ↑/↓ select  0 all  w waiting  / search  g groups  enter open  ? keys  q quit
++/- zoom  ←/→ pan  ↑/↓ select  0 all  w waiting  / search  [ ] range  f graph  t table  g groups  enter open  ? keys  q quit
 ```
 
 - **The title** names the file, counts the threads that have samples, and
@@ -142,6 +149,10 @@ the window of time follow the selection: a key that cannot move it still
 brings it back on screen. `←` and `→` move the time, as on the overview, and
 leave the selection where it is.
 
+`f` and `t` add this thread's time up, as a merged flame graph and as a
+table of functions, and `c` shows the callers and callees of the selected
+box's function ([sections 6 to 9](#6-a-selection-a-range-of-time-and-threads)).
+
 A box is the samples agreeing, not a call. If a function returned and was
 called again between two samples, by the same callers, the two calls are one
 box: the profile cannot tell them apart.
@@ -176,7 +187,95 @@ the line and keeps the search there was. The line edits like a shell's:
 `Ctrl+A`, `Ctrl+E`, `Ctrl+W`, `Ctrl+U`, `Ctrl+K`, and a paste goes in as one
 line.
 
-## 6. Colours and groups
+## 6. A selection: a range of time, and threads
+
+The merged screens add up a selection: a range of time and a set of threads.
+To begin with it is everything.
+
+- **A range.** `[` puts its start at the left edge of the screen and `]` its
+  end at the right edge, so to mark what is on screen press both. With a
+  mouse, drag with the right button, or with `Alt` held: a plain drag moves
+  the time. A line above the picture shows where the range is, and the title
+  says from when to when and how long. `Esc` on the overview takes the range
+  away, and pressed again the search. It works on a flame chart too.
+- **Threads.** On the overview `Space` marks the selected thread, with a `•`
+  beside its row, and takes the mark away again. `a` takes every mark away.
+  With none marked the selection is every thread. From a flame chart it is
+  that chart's thread, whatever is marked.
+
+The time added up is the time covered, as the pictures draw it
+([section 11](#11-how-long-a-sample-lasts)): a sample that crosses an edge of
+the range counts up to the edge, and a hole between two samples too far
+apart counts for nothing. So a selection's time can be less than its range
+times its threads, and its title says how much was sampled.
+
+## 7. The merged flame graph
+
+`f` opens it, from the overview or from a flame chart.
+
+```
+flamingo  profile.json  merged flame graph  1 of 61 threads  1.200 s to 1.400 s  187.21 ms sampled
+```
+
+- **There is no time across.** A box's width is its share of the selection's
+  time. The title says what was added up: which threads, what range, how
+  much time was sampled in it, and `without waiting (by name)` when waiting
+  is left out.
+- **A row is a depth of the stack**, the root at the top, as on a flame
+  chart. Stacks that have the same functions from the root down are one box,
+  whenever and on whichever thread they were sampled.
+- **A function's callees are side by side under it**, the heaviest first.
+  What is left of a box past its callees is the function's own time.
+- **The line under the title** says of the box that is selected, or under
+  the mouse: its function and file, its own time, its total, and the total
+  as a share of the selection.
+
+`↑` selects the caller and `↓` the heaviest callee. `←` and `→`, or `,` and
+`.`, select the box before and after on the same row: there is no time here
+for the arrows to move. `Enter` zooms into the selected box, which then
+fills the width, and `Esc` zooms back out, and from all of it goes back. `0`
+shows all of it. `w` leaves waiting out, or counts it: most of what a pool
+of threads does is wait, and the graph is of what is left. A search dims the
+boxes that do not match, as on a flame chart, and its share in the title is
+of the selection.
+
+`i` inverts the graph: the top row is the functions that stacks ended in,
+and below each is what called it. It answers "what is this time spent in,
+whoever asked for it". Inverted, a box has no time of its own to speak of.
+
+## 8. The functions
+
+`t` opens the selection's functions as a table, from the same screens, and
+from the merged graph.
+
+```
+        self              total          group                function
+▸  169.68 ms   57%   169.68 ms   57%  ■ waiting (by name)  runtime.futex
+    15.49 ms    5%    18.09 ms    6%  ■ go/token           go/token.(*FileSet).PositionFor
+```
+
+- **self** is the time the function was the last of the stack.
+- **total** is the time it was anywhere on the stack. A function that calls
+  itself is on a stack several times, and that stretch still counts once.
+- **The shares** are of the selection's time.
+
+`s` orders the table by own time, by total, and by name. `Enter` makes the
+selected function the search, so that every screen lights it up. `n` goes to
+the next row that matches a search.
+
+## 9. Callers and callees
+
+`c` shows the function that is selected, a box on any picture or a row of
+the table: the function across the row numbered 0, what called it on the
+rows above, each caller over what it called, and what it called on the rows
+below. The widths are shares of the time the function was on the stack.
+
+Where a function is on a stack more than once, it is the outermost of its
+frames that is the row numbered 0: the others are among its callees, and it
+is never its own caller. `Enter` or `c` on another box shows that function's
+callers and callees, and `Esc` goes back through them.
+
+## 10. Colours and groups
 
 Every function belongs to a group, and a group has one colour on both
 screens.
@@ -199,12 +298,24 @@ The legend beside the detail line has room for a few groups and counts the
 rest: `+11 more (g)`. `g` gives the legend lines of its own with every
 group, and `g` again folds it.
 
+**Your own module.** Started with `--module` and a Go module's path,
+flamingo dims everything outside it, on every screen:
+
+```sh
+flamingo --module github.com/you/app profile.json
+```
+
+A function is in the module when its package is the module's path or under
+it. Go's main package is called `main` in a profile whatever module it is
+in, so it is taken to be yours. `m` shows everything again, and the title
+says when the rest is dimmed.
+
 Waiting is a guess from names, which is why the group is called what it is.
 A profile may record what each thread was really doing, on a CPU or off it;
 flamingo does not read that yet. A thread blocked in a function that is not
 on the list shows as working.
 
-## 7. How long a sample lasts
+## 11. How long a sample lasts
 
 A profile says when each sample was taken, not how long the thread stayed
 there. flamingo draws a sample until the next one on its thread. That is
@@ -226,7 +337,7 @@ sampling interval and the time after it is empty.
 
 The last sample of a thread is drawn for one interval.
 
-## 8. One colour to a column
+## 12. One colour to a column
 
 Zoomed out, one column of the picture is longer than many samples, and a
 thread can be in several groups within it. The engine underneath adds the
@@ -246,7 +357,7 @@ The cost is that a thread which mostly waits looks as if it only waits,
 until you zoom in. `w` hides the waiting, and then the work in those columns
 shows.
 
-## 9. In a browser
+## 13. In a browser
 
 The same program runs in a browser tab, in
 [booba](https://github.com/NimbleTerminal/booba)'s terminal, drawing with
@@ -265,7 +376,7 @@ It needs a browser with WebGPU (a current Chrome, Edge or Safari), on HTTPS
 or localhost. Without one the terminal still starts, and says there is no
 GPU. To open another profile, load the page again.
 
-## 10. Limits worth knowing
+## 14. Limits worth knowing
 
 - **The whole file is read into memory.** The capture the sample was cut
   from, 2 seconds of 61 threads and 41,474 samples, is 3 MB and opens in a

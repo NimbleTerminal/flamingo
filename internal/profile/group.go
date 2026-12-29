@@ -121,3 +121,21 @@ func (g *Grouping) OfStack(p *Profile, s StackID) GroupID {
 	}
 	return g.Of[p.Stacks[s].Func]
 }
+
+// InModule says of each function, by its FuncID, whether it is in a module:
+// its group, which for a Go function is its package (GroupName), is the
+// module's path or under it. Go's main package is called main whatever
+// module it is in, so it is taken to be this one's. With no module, an empty
+// path, it returns nil.
+func InModule(p *Profile, module string) []bool {
+	module = strings.TrimSuffix(strings.TrimSpace(module), "/")
+	if module == "" {
+		return nil
+	}
+	in := make([]bool, len(p.Funcs))
+	for f, fn := range p.Funcs {
+		group := GroupName(fn)
+		in[f] = group == module || strings.HasPrefix(group, module+"/") || (group == "main" && strings.HasPrefix(fn.Name, "main."))
+	}
+	return in
+}

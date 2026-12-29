@@ -44,3 +44,21 @@
 - `n` and `N` go to the next and the previous match of the search, in time
   order, and the title says which of how many it is.
 - `?` lists the keys of the screen in view.
+- A selection for the merged views: `[` and `]` mark a range of time at the
+  edges of the screen, as does a drag with the right button or with `Alt`
+  held, and `Space` marks threads on the overview. Everything, when nothing
+  is marked.
+- The merged flame graph, `f`: the selection's stacks merged by function,
+  widths by time. `Enter` zooms into a box and `Esc` back out, `i` inverts
+  it, `w` leaves waiting out.
+- The functions as a table, `t`: own time and total, as time and as a share
+  of the selection, ordered by either or by name with `s`. `Enter` searches
+  for the selected function.
+- Callers and callees of the selected function, `c`: callers above it,
+  callees below.
+- The time added up is the time covered: a sample over an edge of the range
+  counts up to the edge, and a hole between samples counts for nothing. A
+  merged screen's title says which threads, what range, how much was
+  sampled, and whether waiting is left out.
+- `--module <path>` dims everything outside a Go module on every screen, and
+  `m` shows it again.
