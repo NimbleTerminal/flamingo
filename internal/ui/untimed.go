@@ -23,6 +23,10 @@ import (
 // that weighs anything.
 func (m *Model) untimed() error {
 	m.measure = min(max(m.p.Shown, 0), len(m.p.Measures)-1)
+	if m.diff {
+		// The comparison's numbers need the colours' lines to be read.
+		m.wholeLegend = true
+	}
 	for i := 0; i < len(m.p.Measures) && m.p.Measures[m.measure].Weights().Total == 0; i++ {
 		m.measure = (m.measure + 1) % len(m.p.Measures)
 	}
@@ -35,6 +39,9 @@ func (m *Model) untimed() error {
 	m.whole = view.Whole(0, 1)
 	m.rebar()
 	m.place = place{screen: graphScreen, of: &merged{}, selBox: -1}
+	if m.diff {
+		m.sortBy = byChange
+	}
 	m.weigh()
 	m.build()
 	return nil

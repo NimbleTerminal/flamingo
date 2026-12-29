@@ -97,8 +97,15 @@ func FuzzModel(f *testing.F) {
 	f.Add(uint8(1), uint8(30), uint8(6), []byte{1, 5, 2, 9, 0, 0, 0, 10, 0, 4, 0, 0, 5, 0, 0, 0, 12, 0, 1, 200, 80, 9, 0, 0, 6, 3, 0, 1, 7, 2, 1, 0, 0})
 	f.Add(uint8(0), uint8(60), uint8(13), []byte{0, 11, 0, 7, 0, 0, 7, 1, 0, 0, 16, 0, 0, 12, 0, 2, 10, 4, 3, 10, 4, 3, 10, 4, 8, 10, 4, 9, 0, 0})
 	f.Fuzz(func(t *testing.T, which, width, height uint8, ops []byte) {
+		// Four profiles, and of every fifth run two of them compared.
 		p := fuzzProfiles()[int(which)%4]
 		m, err := New(p, "fuzz.json")
+		if int(which)%5 == 4 {
+			m, err = NewCompared(p, fuzzProfiles()[(int(which)/5)%4], "before.json", "after.json")
+			if m != nil {
+				p = m.p
+			}
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,6 +178,12 @@ func FuzzModel(f *testing.F) {
 				t.Fatalf("step %d, %s: row %d of %d is selected, and the rows are from %d in %v", step, did, m.sel, len(m.order), m.top, m.geometry.Cells)
 			}
 			if m.boxed() {
+				if m.byChangeColoured() && (len(m.bins) != len(m.boxes) || len(m.changes) != len(m.boxes) || len(m.was) != len(m.boxes)) {
+					t.Fatalf("step %d, %s: %d boxes of a comparison with %d steps of change", step, did, len(m.boxes), len(m.bins))
+				}
+				if m.screen == tableScreen && m.diff && len(m.others) != len(m.funcs) {
+					t.Fatalf("step %d, %s: %d rows of a comparison with %d of the other side", step, did, len(m.funcs), len(m.others))
+				}
 				if len(m.boxSelf) != 0 && len(m.boxSelf) != len(m.boxes) {
 					t.Fatalf("step %d, %s: %d boxes and the own times of %d", step, did, len(m.boxes), len(m.boxSelf))
 				}
@@ -219,7 +232,7 @@ func FuzzModel(f *testing.F) {
 				if v, err := view.Rows(m.win, -int64(m.top), g.Cells, pixels); err == nil && pixels.X > 0 && pixels.Y > 0 && m.screen != tableScreen {
 					// The spans the render would make must be ones a view holds.
 					for _, s := range m.spansFor(v) {
-						if s.End <= s.Start || s.Start < v.X0 || s.Y > -int64(m.top) || int(s.Layer) >= len(m.paint.Layers) {
+						if s.End <= s.Start || s.Start < v.X0 || s.Y > -int64(m.top) || int(s.Layer) >= len(m.shownPaint().Layers) {
 							t.Fatalf("step %d: the span %+v for the view %+v", i/3, s, v)
 						}
 					}

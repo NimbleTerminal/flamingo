@@ -60,7 +60,11 @@ func (m *Model) export() {
 // exportName is the name of the file an export writes: the profile's name
 // up to its first dot, the range if the selection has one, and .folded.
 func (m *Model) exportName(of *merged) string {
-	name, _, _ := strings.Cut(m.name, ".")
+	from := m.name
+	if m.diff {
+		from = m.p.Measures[m.measure].Name // the side on screen
+	}
+	name, _, _ := strings.Cut(from, ".")
 	name = strings.Map(func(r rune) rune {
 		if r == '/' || r == '\\' || r == ':' || r <= ' ' {
 			return '-'

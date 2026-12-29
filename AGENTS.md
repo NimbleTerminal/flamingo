@@ -34,6 +34,9 @@ Project rules and architectural invariants for agents and humans working on
    for each view with one layer to a column of a row (`ui.sampler`), so a
    column that holds several groups is drawn in one's colour, not their sum.
    Do not hand the engine bars or boxes as they are.
+   Two profiles compared are coloured by change in fixed steps that are
+   each in the legend (`ui.diffBins`), never by a shade between two: a
+   column that holds several boxes is drawn as the largest change in it.
 5. **Names from a file are untrusted text.**
    A function's or a thread's name is the profiled program's and is written
    to a terminal. Every reader replaces control characters with
@@ -80,7 +83,7 @@ Project rules and architectural invariants for agents and humans working on
 | `internal/units/` | Weights written for people: time, bytes, numbers |
 | `internal/profile/` | The model, `Cover`, groups, flame boxes, overview bars, search, and a selection's time added up: `Weigh`, the merged tree and its inverse, the function table, callers and callees. No GPU |
 | `internal/view/` | The window of time, the GPU scene, `Rows`, `Labels`, `Compose`. `window.go` and `scene.go` are adapted from ntspanmap's example viewer |
-| `internal/ui/` | The Bubble Tea model: the overview and a flame chart, the selection (`range.go`), the merged screens (`merged.go`), the paint, the column sampler, the legend, the search line |
+| `internal/ui/` | The Bubble Tea model: the overview and a flame chart, the selection (`range.go`), the merged screens (`merged.go`), a profile with no times (`untimed.go`), two compared (`compare.go`), the export, the paint, the column sampler, the legend, the search line |
 | `internal/tools/slice/` | Cuts a scrubbed fixture out of a real capture |
 | `internal/tools/notices/` | Writes `THIRD_PARTY_NOTICES.md` |
 | `testdata/` | `small.json`, written by hand, and `chronon-slice.json`, cut from a real capture. `local/` is ignored |

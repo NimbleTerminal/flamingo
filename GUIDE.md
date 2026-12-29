@@ -20,7 +20,8 @@ what it does not.
 12. [One colour to a column](#12-one-colour-to-a-column)
 13. [In a browser](#13-in-a-browser)
 14. [Without a screen: `top`, `folded`, and writing a file](#14-without-a-screen-top-folded-and-writing-a-file)
-15. [Limits worth knowing](#15-limits-worth-knowing)
+15. [Two profiles, compared](#15-two-profiles-compared)
+16. [Limits worth knowing](#16-limits-worth-knowing)
 
 ## 1. What a profile is, and what flamingo shows of it
 
@@ -444,8 +445,9 @@ nothing to dim, it keeps only the stacks that match.
 The JSON carries what its numbers are of and in, and which of them rest on a
 guess: [its schema](docs/top-json.md).
 
-`flamingo diff before after` prints what changed between two profiles, with
-the same options applied to both:
+`flamingo diff before after` prints what changed between two profiles
+([section 15](#15-two-profiles-compared)), with the same options applied to
+both:
 
 ```
 before  before.json: 198.94 ms sampled, from 0 ns to 296.79 ms of 593.57 ms, on 3 of 3 threads, without waiting (by name)
@@ -474,7 +476,55 @@ beside where flamingo was started, named for the profile and the range, and
 never over a file that is there. The title says where it went. In a browser
 it is a download from the page. Nothing is sent anywhere.
 
-## 15. Limits worth knowing
+## 15. Two profiles, compared
+
+```sh
+flamingo before.json after.json      # on screen
+flamingo diff before.json after.json # printed
+```
+
+```
+flamingo  two profiles  merged flame graph of after  after.json: 485.78 ms  against before  before.json: 198.94 ms  by share
+■ −5 or more  ■ −5 to −1  ■ −1 to −0.2  ■ about the same  ■ +0.2 to +1  ■ +1 to +5  ■ +5 or more  ■ a function the other side has not
+two profiles, compared by share of each one's total: a change is the share after less the share before, in points  (v: before)
+```
+
+Two profiles are compared by share, not by weight. Two captures are rarely
+the same length, so a function with twice the time in a capture twice as
+long has not changed: what can be set beside each other is its share of what
+each capture recorded. Each side's total is in the title, so a share can be
+turned back into a weight. The two may even be in different units, time and
+counted samples say.
+
+- **It is all of each file**: every thread and all the time of a profile
+  that has times, and of a pprof profile the sample type it shows first.
+  There is no overview and no flame chart, since two captures' time cannot be
+  laid side by side.
+- **The merged graph is of one side**, after to begin with, and `v` shows
+  the other. The boxes and their widths are that side's.
+- **A box's colour is how its share changed**, after less before, in points
+  of share: three blues for less, grey for about the same, three warm
+  colours for more. The steps are the legend's, at 0.2, 1 and 5 points, and
+  a box is in exactly one of them: there are no shades between. The line
+  under the title has the number.
+- **A box is matched by its whole stack**: the same functions, by name and
+  file, from the root. A stack the other side has not is a change from
+  nothing. The last colour is for a function the other side has nowhere at
+  all.
+- **Zoomed out**, a column that holds several boxes is drawn as the one
+  whose change is largest, so a change is never averaged away.
+- **The table**, `t`, has every function of either side: the change of its
+  own share, its own share before and after, and the same of its total. The
+  largest change comes first, whichever way it went; `s` orders it
+  otherwise.
+- **Callers and callees**, `c`, are of the side on screen, in the groups'
+  colours. The graph cannot be inverted: inverted, a box is of many stacks,
+  with no one stack of the other side to be compared with.
+
+`w` leaves waiting out of both sides, which changes every share, and `e`
+writes the side on screen as folded stacks.
+
+## 16. Limits worth knowing
 
 - **The whole file is read into memory.** The capture the sample was cut
   from, 2 seconds of 61 threads and 41,474 samples, is 3 MB and opens in a

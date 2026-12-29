@@ -128,13 +128,19 @@ func (m *Model) handleKey(press tea.KeyPressMsg) tea.Cmd {
 			m.remerge()
 		}
 	case "i":
-		if m.screen == graphScreen {
+		// Inverted, a box is of many stacks, and has no one stack of
+		// the other side to be compared with.
+		if m.screen == graphScreen && !m.diff {
 			m.inverted = !m.inverted
 			m.build()
 		}
 	case "s":
 		if m.screen == tableScreen {
-			m.sortBy = (m.sortBy + 1) % sortOrders
+			orders := sortOrders
+			if m.diff {
+				orders++ // and by change
+			}
+			m.sortBy = (m.sortBy + 1) % orders
 			m.sortRows()
 		}
 	}
@@ -243,7 +249,16 @@ func (m *Model) helpLine(width int) string {
 	default:
 		items = []item{{"+/- zoom", 4}, {"←/→ pan", 5}, {"↑/↓ select", 6}, {"0 all", 7}, {"w waiting", 3}, {"/ search", 1}, match, {"[ ] range", 4}, {"f graph", 3}, {"t table", 3}, {"g groups", 2}, {"enter open", 2}}
 	}
-	if len(m.p.Measures) > 1 {
+	switch {
+	case m.diff:
+		_, other := m.side()
+		items = append(items, item{"v " + other, 3})
+		for i, it := range items {
+			if it.text == "i invert" { // which two profiles compared cannot be
+				items[i] = item{}
+			}
+		}
+	case len(m.p.Measures) > 1:
 		items = append(items, item{"v type", 3})
 	}
 	if !m.p.Timed() && len(m.back) == 0 {
@@ -391,6 +406,15 @@ func (m *Model) helpKeys() []string {
 		}, common...)
 		keys = append(keys, "esc              clear the range, and then the search")
 	}
+	if m.diff {
+		kept := keys[:0]
+		for _, k := range keys {
+			if !strings.HasPrefix(k, "i  ") {
+				kept = append(kept, k)
+			}
+		}
+		keys = kept
+	}
 	if m.inModule != nil {
 		keys = append(keys, "m                dim, or not, what is outside "+m.module)
 	}
@@ -398,7 +422,12 @@ func (m *Model) helpKeys() []string {
 		keys = append(keys, "e                write what is added up as folded stacks")
 	}
 	if n := len(m.p.Measures); n > 1 {
-		keys = append(keys, fmt.Sprintf("v                the next of the file's %d sample types", n))
+		if m.diff {
+			_, other := m.side()
+			keys = append(keys, "v                the other side: "+other)
+		} else {
+			keys = append(keys, fmt.Sprintf("v                the next of the file's %d sample types", n))
+		}
 	}
 	return append(keys, "q                quit")
 }

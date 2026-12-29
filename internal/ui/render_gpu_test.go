@@ -194,3 +194,35 @@ func TestTheMergedGraphIsDrawn(t *testing.T) {
 	f = render(t, m)
 	check("the overview again", f, 0, 1*ms, m.paint.Colors[main])
 }
+
+// Two profiles compared are drawn in the colours of the changes: each box
+// in its step's, which the legend has.
+func TestAComparisonIsDrawnInTheColoursOfItsChanges(t *testing.T) {
+	m, err := NewCompared(foldedProfile(t, beforeStacks), foldedProfile(t, afterStacks), "before.folded", "after.folded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 16})
+	f := render(t, m)
+	step := func(label string) [4]uint8 {
+		for i, b := range diffBins {
+			if b.label == label {
+				return m.changePaint.Colors[i]
+			}
+		}
+		t.Fatalf("no step %q", label)
+		return [4]uint8{}
+	}
+	// After's 200 samples: main over all of them, and under it work for
+	// 150, parse for 40 and fresh for 10.
+	for _, at := range []struct {
+		row  int
+		x    uint64
+		want string
+	}{{0, 100, "about the same"}, {1, 75, "+5 or more"}, {1, 170, "−5 or more"}, {1, 195, "a function the other side has not"}} {
+		if got := pixel(f, at.row, at.x); !near(got, step(at.want)) {
+			t.Errorf("row %d at %d samples is %v, want the colour of %q, %v", at.row, at.x, got, at.want, step(at.want))
+		}
+	}
+}

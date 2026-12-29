@@ -80,3 +80,7 @@
 - `flamingo diff before after` prints what changed between two profiles,
   function by function, by share of each profile's total and not by weight.
   `--json` prints the schema `flamingo.diff/1`.
+- `flamingo before after` shows the two compared: the merged graph of one
+  side, `v` for the other, with each box in the colour of how its share
+  changed, in steps that are the legend's; and the table with the changes,
+  the largest first.

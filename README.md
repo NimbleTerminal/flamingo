@@ -27,6 +27,9 @@ engine, and is the same program in a terminal and, built for
   functions with their own time and their total, and one function's callers
   and callees. Other viewers add up the whole file; here it is the stretch
   you are looking at.
+- **Two profiles compared**, by each function's share of its own profile:
+  a table of what changed, and the merged graph of one side coloured by the
+  change.
 - **A search** by function name dims everything else, and says how many
   functions match and what share of the time they are on the stack for.
 
@@ -98,7 +101,8 @@ perf script | inferno-collapse-perf | flamingo -     # folded stacks, from stand
 flamingo top --from 1.2s --to 1.4s --no-waiting profile.json   # the functions of a stretch, printed
 flamingo top --json profile.json                     # the same for a program to read
 flamingo folded profile.json > out.folded            # folded stacks, for other tools
-flamingo diff before.json after.json                 # what changed, by share of each profile
+flamingo before.json after.json                      # two profiles compared, on screen
+flamingo diff before.json after.json                 # the same, printed
 task run                    # the sample in this repository
 task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 ```
@@ -123,7 +127,7 @@ task serve-wasm-site        # the browser page at http://127.0.0.1:8000/
 | on the merged graph: `Enter`, `Esc`, `i` | zoom into the selected box, back out, invert |
 | on the table: `s`, `Enter` | order by own time, total or name; search for the selected function |
 | `m` | with `--module`, dim what is outside the module, or not |
-| `v` | of a pprof profile, its next sample type |
+| `v` | of a pprof profile, its next sample type; of two profiles compared, the other side |
 | `e` | write what is added up as folded stacks: to a file, or in a browser a download |
 | `g` | show the whole legend, every group, on lines of its own; again to fold it |
 | `?` | list the keys of the screen in view |
@@ -206,8 +210,9 @@ capture.
   unit is one of time. pprof's labels are not read, so its samples are not
   told apart by thread, and a difference of two profiles, with values below
   zero, is refused.
-- **The difference of two profiles is printed only.** `flamingo diff`
-  compares them function by function; the viewer does not show two yet.
+- **Two profiles are compared whole.** There is no range or thread to pick
+  of either on screen, and the changes are in fixed steps of colour, at 0.2,
+  1 and 5 points of share.
 - **`--module` is the terminal's.** The browser page has no way to name a
   module yet.
 - **Python's states** (the GIL, garbage collection, exceptions) and the

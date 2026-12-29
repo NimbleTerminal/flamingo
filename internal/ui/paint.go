@@ -60,15 +60,25 @@ type Paint struct {
 // NewPaint returns the paint for groups groups, numbered as a
 // profile.Grouping numbers them: waiting, other, then the coloured ones.
 func NewPaint(groups int) Paint {
-	p := Paint{Layers: make([]ntspanmap.LayerSpec, 2*groups), Colors: make([][4]uint8, 2*groups)}
+	colors := make([][3]uint8, groups)
 	for g := range groups {
-		c := waitingColor
+		colors[g] = waitingColor
 		switch {
 		case g == 1:
-			c = otherColor
+			colors[g] = otherColor
 		case g > 1:
-			c = groupColors[(g-2)%MaxColoured]
+			colors[g] = groupColors[(g-2)%MaxColoured]
 		}
+	}
+	return paintOf(colors)
+}
+
+// paintOf returns the paint that draws group g in colors[g], with a dimmed
+// twin for each.
+func paintOf(colors [][3]uint8) Paint {
+	groups := len(colors)
+	p := Paint{Layers: make([]ntspanmap.LayerSpec, 2*groups), Colors: make([][4]uint8, 2*groups)}
+	for g, c := range colors {
 		p.Layers[g].Group, p.Layers[groups+g].Group = uint16(g), uint16(groups+g)
 		p.Colors[g] = [4]uint8{c[0], c[1], c[2], 255}
 		for ch := range 3 {
@@ -175,6 +185,21 @@ func OverviewSpans(bars [][]profile.Bar, order []int, waiting profile.GroupID, p
 // row is of one layer: what matches before what does not, then the most
 // time. boxes are as profile.Boxes sorts them.
 func FlameSpans(boxes []profile.Box, g *profile.Grouping, lit func(profile.FuncID) bool, p Paint, v ntspanmap.View) []ntspanmap.Span {
+	return BoxSpans(boxes, v, func(i int) (uint16, uint8) {
+		if lit(boxes[i].Func) {
+			return p.Layer(g.Of[boxes[i].Func], false), 1
+		}
+		return p.Layer(g.Of[boxes[i].Func], true), 0
+	})
+}
+
+// BoxSpans returns the engine's spans of a picture of boxes for the view v,
+// with the layer of each box, and its rank among the boxes that share a
+// column with it, given by layerOf for the box's index. Only the depths
+// and the x the view shows are made, and each column of a row is of one
+// layer: of the boxes of the highest rank there, the one with the most of
+// the column. boxes are as profile.Boxes sorts them.
+func BoxSpans(boxes []profile.Box, v ntspanmap.View, layerOf func(i int) (layer uint16, rank uint8)) []ntspanmap.Span {
 	s := newSampler(v)
 	end := v.X0 + uint64(v.W)*v.CellWidth
 	for y := v.Y0 + int64(v.H) - 1; y >= v.Y0; y-- {
@@ -184,12 +209,8 @@ func FlameSpans(boxes []profile.Box, g *profile.Grouping, lit func(profile.FuncI
 		depth := int32(-y)
 		s.row(y)
 		for i := firstBox(boxes, depth, v.X0); i < len(boxes) && boxes[i].Depth == depth && boxes[i].Start < end; i++ {
-			b := boxes[i]
-			rank := uint8(0)
-			if lit(b.Func) {
-				rank = 1
-			}
-			s.add(b.Start, b.End, p.Layer(g.Of[b.Func], rank == 0), rank)
+			layer, rank := layerOf(i)
+			s.add(boxes[i].Start, boxes[i].End, layer, rank)
 		}
 	}
 	return s.spans()

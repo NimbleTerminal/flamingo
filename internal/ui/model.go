@@ -84,6 +84,14 @@ type place struct {
 	extent view.Window
 	// boxSelf is each box's own time, or noSelf, on a merged picture.
 	boxSelf []uint64
+	// Of two profiles compared: for each box of the merged graph the step
+	// of its change, the change, and the same stack's weight on the other
+	// side; and for each row of the table the function's weight on the
+	// other side.
+	bins    []uint8
+	changes []float64
+	was     []uint64
+	others  []profile.FuncWeight
 	// The merged graph: the windows that Esc zooms back out to, and
 	// whether it is inverted.
 	zooms    []view.Window
@@ -182,6 +190,10 @@ type Model struct {
 	// measure is which of an untimed profile's measures is shown, an index
 	// into p.Measures.
 	measure int
+	// diff is whether the profile is two, compared (NewCompared): its
+	// measures are before's and after's. changePaint draws a change.
+	diff        bool
+	changePaint Paint
 	// save writes a file where the person can find it, and says where,
 	// when the program has been given a way to. note is what the last
 	// export said, which the title shows until the next key.
@@ -264,8 +276,10 @@ type Model struct {
 const noGroup profile.GroupID = -1
 
 // New returns the program for a profile, whose file is called name.
-func New(p *profile.Profile, name string) (*Model, error) {
-	m := &Model{name: name, p: p, runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup, hit: -1}
+func New(p *profile.Profile, name string) (*Model, error) { return newModel(p, name, false) }
+
+func newModel(p *profile.Profile, name string, diff bool) (*Model, error) {
+	m := &Model{name: name, p: p, diff: diff, changePaint: diffPaint(), runs: make([][]profile.Run, len(p.Threads)), request: 1, now: time.Now, input: newInput(), hoverGroup: noGroup, hit: -1}
 	m.selBox = -1
 	m.marks = make([]bool, len(p.Threads))
 	if !p.Timed() {
@@ -563,7 +577,7 @@ func (m *Model) show(w view.Window) {
 // style is the engine's style: the groups' colours, and in the overview
 // waiting hidden or shown.
 func (m *Model) style() ntspanmap.Style {
-	return m.paint.Style(m.hideWaiting && m.screen == overviewScreen)
+	return m.shownPaint().Style(m.hideWaiting && m.screen == overviewScreen)
 }
 
 // tooSmall reports whether the terminal has no room for a picture.
@@ -594,7 +608,7 @@ func (m *Model) start() tea.Cmd {
 	// The spans are made for this view, one group to a column of it, so
 	// every picture has its own: a scene's map takes its spans once, and
 	// the scene makes a new one each time.
-	sc, style, spans, layers := m.scene, m.style(), m.spansFor(v), m.paint.Layers
+	sc, style, spans, layers := m.scene, m.style(), m.spansFor(v), m.shownPaint().Layers
 	return func() tea.Msg {
 		ctx := context.Background()
 		if sc == nil {
@@ -616,7 +630,21 @@ func (m *Model) start() tea.Cmd {
 // spansFor is the engine's spans of the screen there is, for the view v.
 func (m *Model) spansFor(v ntspanmap.View) []ntspanmap.Span {
 	if m.boxed() {
-		return FlameSpans(m.boxes, m.grouping, m.lit, m.paint, v)
+		// A box that is not lit is on its colour's dimmed twin. Where
+		// boxes share a column, one that is lit is drawn before one that
+		// is not, and on a graph coloured by change the largest change
+		// before either.
+		paint := m.shownPaint()
+		return BoxSpans(m.boxes, v, func(i int) (uint16, uint8) {
+			lit, rank := m.lit(m.boxes[i].Func), uint8(0)
+			if lit {
+				rank = 1
+			}
+			if m.byChangeColoured() && i < len(m.bins) {
+				rank += 2 * binRank(m.bins[i])
+			}
+			return paint.Layer(m.boxGroup(i), !lit), rank
+		})
 	}
 	return OverviewSpans(m.bars, m.order, m.grouping.Waiting, m.paint, v, m.hideWaiting)
 }
@@ -769,7 +797,7 @@ func (m *Model) View() tea.View {
 	if detail == "" {
 		detail = "move the mouse over the picture to see what is there"
 	} else if of != noGroup {
-		group = "  " + m.legendEntry(of)
+		group = "  " + m.legendItems()[of]
 	}
 	// The legend is beside it, as much as fits, unless it has lines of its
 	// own below.
@@ -790,6 +818,8 @@ func (m *Model) View() tea.View {
 	detailLine = ansi.Truncate(detailLine, m.width, "")
 	switch {
 	case m.rulerRows() == 0:
+	case m.diff:
+		whole += dimStyle.Render(clip(m.comparedNote(), m.width)) + "\n"
 	case !m.p.Timed():
 		whole += dimStyle.Render(clip(m.untimedNote(), m.width)) + "\n"
 	default:
@@ -842,10 +872,7 @@ func (m *Model) legendRoom() int { return m.width * 55 / 100 }
 // are, with the key that shows them. A group that is hidden is struck
 // through.
 func (m *Model) legend(width int) string {
-	entries := make([]string, len(m.grouping.Names))
-	for g := range entries {
-		entries[g] = m.legendEntry(profile.GroupID(g))
-	}
+	entries := m.legendItems()
 	// The most groups that fit, with the count of the rest after them.
 	for n := len(entries); n > 0; n-- {
 		legend := strings.Join(entries[:n], "  ")
@@ -864,8 +891,7 @@ func (m *Model) legend(width int) string {
 func (m *Model) legendWrapped(width int) []string {
 	var lines []string
 	line, used := "", 0
-	for g := range m.grouping.Names {
-		entry := m.legendEntry(profile.GroupID(g))
+	for _, entry := range m.legendItems() {
 		w := lipgloss.Width(entry)
 		if used > 0 && used+2+w > width {
 			lines = append(lines, line)
@@ -886,7 +912,11 @@ func (m *Model) legendWrapped(width int) []string {
 
 // legendSwatch is a square of a group's colour.
 func (m *Model) legendSwatch(g profile.GroupID) string {
-	c := m.paint.Colors[g]
+	return swatch(m.paint.Colors[g])
+}
+
+// swatch is a square of a colour.
+func swatch(c [4]uint8) string {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]))).Render("■")
 }
 
@@ -962,4 +992,22 @@ func (m *Model) describeSelection() (string, profile.GroupID) {
 	th := m.p.Threads[thread]
 	return fmt.Sprintf("thread %s %d  sampled %s  %s %s", th.Name, th.TID,
 		view.Clock(m.covered[thread]), profile.WaitingName, view.Clock(m.covered[thread]-m.busy[thread])), noGroup
+}
+
+// legendItems is the legend of the picture in view, an entry for each
+// colour it has: the groups, or on a graph coloured by change the steps of
+// a change.
+func (m *Model) legendItems() []string {
+	if m.byChangeColoured() {
+		items := make([]string, len(diffBins))
+		for i, b := range diffBins {
+			items[i] = swatch(m.changePaint.Colors[i]) + " " + nameStyle.Render(b.label)
+		}
+		return items
+	}
+	items := make([]string, len(m.grouping.Names))
+	for g := range items {
+		items[g] = m.legendEntry(profile.GroupID(g))
+	}
+	return items
 }

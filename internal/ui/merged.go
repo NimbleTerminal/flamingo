@@ -37,6 +37,8 @@ type merged struct {
 	// made counts the times w was made: a screen made from an earlier one
 	// is made again when it is come back to.
 	made int
+	// other is, of two profiles compared, the other side's weights.
+	other *profile.Weights
 	// matched is how much of the time has a match of the search on its
 	// stack, worked out when first asked for under that search.
 	matched    uint64
@@ -52,6 +54,9 @@ const (
 	byTotal
 	byName
 	sortOrders
+	// byChange is the order of two profiles compared: the largest change
+	// of own share first, whichever way it went.
+	byChange = sortOrders
 )
 
 // boxed reports whether the screen is a picture of boxes: a flame chart,
@@ -84,6 +89,9 @@ func (m *Model) weighInto(of *merged) {
 	} else {
 		// A profile with no times is weighed already, by its file.
 		of.w = m.p.Measures[m.measure].Weights().Filtered(m.p, f)
+		if m.diff {
+			of.other = m.p.Measures[1-m.measure].Weights().Filtered(m.p, f)
+		}
 	}
 	of.made++
 	of.matchedFor = nil
@@ -137,6 +145,7 @@ func (m *Model) build() {
 	m.contents++
 	m.content = m.contents
 	m.boxes, m.boxSelf, m.zooms, m.funcs, m.top, m.selBox, m.selX = nil, nil, nil, nil, 0, -1, 0
+	m.bins, m.changes, m.was, m.others = nil, nil, nil, nil
 	m.boxHits, m.boxHitsMade = nil, false
 	m.extent = view.Whole(0, max(w.Total, 1))
 	m.win = m.extent
@@ -155,6 +164,9 @@ func (m *Model) build() {
 				m.boxSelf[i] = noSelf // its own time is not the function's
 			}
 		}
+		if m.diff && !m.inverted {
+			m.binBoxes(tree, nodes)
+		}
 		if len(m.boxes) > 0 {
 			m.selBox = 0
 		}
@@ -162,6 +174,9 @@ func (m *Model) build() {
 		m.buildSandwich(w)
 	case tableScreen:
 		m.funcs = profile.Functions(m.p, w)
+		if m.diff {
+			m.compareRows()
+		}
 		m.sortRows()
 		m.row = 0 // the first, in the order asked for
 	}
@@ -221,8 +236,18 @@ func (m *Model) sortRows() {
 		selected = m.funcs[m.row].Func
 	}
 	name := func(i int) string { return m.p.Funcs[m.funcs[i].Func].Name }
-	sort.SliceStable(m.funcs, func(i, j int) bool {
+	less := func(i, j int) bool {
 		a, b := m.funcs[i], m.funcs[j]
+		if m.diff && m.sortBy == byChange {
+			x, y := math.Abs(m.change(a.Self, m.others[i].Self)), math.Abs(m.change(b.Self, m.others[j].Self))
+			if x != y {
+				return x > y
+			}
+			if x, y = math.Abs(m.change(a.Total, m.others[i].Total)), math.Abs(m.change(b.Total, m.others[j].Total)); x != y {
+				return x > y
+			}
+			return name(i) < name(j)
+		}
 		switch {
 		case m.sortBy == byName && name(i) != name(j):
 			return name(i) < name(j)
@@ -234,7 +259,12 @@ func (m *Model) sortRows() {
 			return a.Self > b.Self
 		}
 		return name(i) < name(j)
-	})
+	}
+	if m.diff {
+		m.sortCompared(less)
+	} else {
+		sort.SliceStable(m.funcs, less)
+	}
 	for i, r := range m.funcs {
 		if r.Func == selected {
 			m.row = i
@@ -314,7 +344,9 @@ func (m *Model) mergedSubject() string {
 		what = "callers and callees"
 	}
 	s := fmt.Sprintf("%s  %s  %s  %s sampled", what, m.of.threads, m.of.span, view.Clock(m.of.w.Total))
-	if !m.p.Timed() {
+	if m.diff {
+		s = m.comparedSubject(what)
+	} else if !m.p.Timed() {
 		// What the file weighs its samples by, in the file's words, and
 		// how much of it there is.
 		measure := m.p.Measures[m.measure]
@@ -343,6 +375,9 @@ func (m *Model) funcName(f profile.FuncID) string {
 // where that is defined, its own time where it has any to speak of, and its
 // total with the share of the selection that is.
 func (m *Model) describeMerged(i int) (string, profile.GroupID) {
+	if m.byChangeColoured() && i < len(m.changes) {
+		return m.describeCompared(i)
+	}
 	b := m.boxes[i]
 	f := m.p.Funcs[b.Func]
 	parts := []string{f.Name}
@@ -367,6 +402,9 @@ const (
 	tableTime  = 10
 	tableShare = 5
 	tableGroup = 20
+	// Of two profiles compared: a change, and a share before and after.
+	tableChange = 8
+	tableShares = 23
 )
 
 // tableLines is the table as the lines of the picture's place: its
@@ -381,6 +419,11 @@ func (m *Model) tableLines(width, height int) []string {
 	lines := []string{dimStyle.Render(clip(fmt.Sprintf("  %*s %*s %*s %*s  %-*s %s",
 		tableTime, heading("self", bySelf), tableShare, "", tableTime, heading("total", byTotal), tableShare, "",
 		tableGroup, "group", heading("function", byName)), width))}
+	if m.diff {
+		lines[0] = dimStyle.Render(clip(fmt.Sprintf("  %*s %*s %*s %*s  %-*s %s",
+			tableChange, heading("change", byChange), tableShares, heading("self, before → after", bySelf), tableChange, "change", tableShares, heading("total, before → after", byTotal),
+			tableGroup, "group", heading("function", byName)), width))
+	}
 	if len(m.funcs) == 0 {
 		lines = append(lines, dimStyle.Render(clip("  nothing was sampled in this selection", width)))
 	}
@@ -396,6 +439,16 @@ func (m *Model) tableLines(width, height int) []string {
 		group := m.grouping.Of[r.Func]
 		swatch := m.legendSwatch(group)
 		numbers := fmt.Sprintf("%s%*s %*s %*s %*s  ", mark, tableTime, m.amount(r.Self), tableShare, m.share(r.Self), tableTime, m.amount(r.Total), tableShare, m.share(r.Total))
+		if m.diff {
+			// Before and then after, whichever side is on screen.
+			o, wt, ot := m.others[i], m.of.w.Total, m.of.other.Total
+			before, after := [2]string{percent1(o.Self, ot), percent1(o.Total, ot)}, [2]string{percent1(r.Self, wt), percent1(r.Total, wt)}
+			if m.measure == 0 {
+				before, after = after, before
+			}
+			numbers = fmt.Sprintf("%s%*s %*s %*s %*s  ", mark, tableChange, points(m.change(r.Self, o.Self)), tableShares, before[0]+" → "+after[0],
+				tableChange, points(m.change(r.Total, o.Total)), tableShares, before[1]+" → "+after[1])
+		}
 		rest := fmt.Sprintf("%-*s %s", tableGroup-2, clip(m.grouping.Names[group], tableGroup-2), m.p.Funcs[r.Func].Name)
 		lines = append(lines, ansi.Truncate(style.Render(numbers)+swatch+" "+style.Render(clip(rest, width-lipgloss.Width(numbers)-2)), width, ""))
 	}

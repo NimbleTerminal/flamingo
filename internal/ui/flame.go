@@ -185,8 +185,8 @@ func (m *Model) names() []view.Text {
 	}
 	text := func(l view.Label) view.Text {
 		b := m.boxes[l.ID]
-		group, dimmed := m.grouping.Of[b.Func], !m.lit(b.Func)
-		return view.Text{Label: l, S: ShortName(m.p.Funcs[b.Func].Name), Fg: m.paint.Fg(group, dimmed), Bg: m.paint.Bg(group, dimmed), Selected: l.ID == m.selBox}
+		group, dimmed, paint := m.boxGroup(l.ID), !m.lit(b.Func), m.shownPaint()
+		return view.Text{Label: l, S: ShortName(m.p.Funcs[b.Func].Name), Fg: paint.Fg(group, dimmed), Bg: paint.Bg(group, dimmed), Selected: l.ID == m.selBox}
 	}
 	labels := view.Labels(rects, v, cells, on.pixels, minLabel)
 	texts := make([]view.Text, 0, len(labels)+1)
