@@ -130,3 +130,41 @@ func TestSaveWritesUnderANameNoFileHas(t *testing.T) {
 		}
 	}
 }
+
+// diff compares two profiles by share: the same profile twice has no
+// change, and a range of one against another range of it has.
+func TestDiffComparesTwoProfilesByShare(t *testing.T) {
+	out, errs, code := cmd("diff", smallProfile, smallProfile, "--limit", "1")
+	want := `before  small.json: 12.00 ms sampled, from 0 ns to 41.00 ms of 41.00 ms, on 2 of 2 threads
+after   small.json: 12.00 ms sampled, from 0 ns to 41.00 ms of 41.00 ms, on 2 of 2 threads
+compared by share of each side's total, not by weight: a change is in points of share, after less before
+    self   before → after     total   before → after  group                    function
+     0.0      8.3% → 8.3%       0.0    41.7% → 41.7%  main                     main.main
+and 2 more functions
+`
+	if code != 0 || errs != "" || out != want {
+		t.Errorf("diff of a profile with itself: status %d, %q, printed\n%s\nwant\n%s", code, errs, out, want)
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{"before.folded": "main;work 50\nmain;parse 50\n", "after.folded": "main;work 150\nmain;parse 50\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, code = cmd("diff", "--json", "--search", "work", filepath.Join(dir, "before.folded"), filepath.Join(dir, "after.folded"))
+	if code != 0 || !strings.Contains(out, `"schema": "flamingo.diff/1"`) || !strings.Contains(out, `"search": "work"`) {
+		t.Errorf("diff --json: status %d, printed\n%s", code, out)
+	}
+	out, _, _ = cmd("diff", filepath.Join(dir, "before.folded"), filepath.Join(dir, "after.folded"), "--limit=2")
+	if !strings.Contains(out, "+25.0    50.0% → 75.0%") || !strings.Contains(out, "work\n") || !strings.Contains(out, "and 1 more functions") {
+		t.Errorf("diff of the two printed\n%s", out)
+	}
+	for _, args := range [][]string{{"diff", smallProfile}, {"diff"}, {"diff", "a", "b", "c"}} {
+		if _, errs, code := cmd(args...); code != 2 || !strings.Contains(errs, "usage: flamingo diff [options] <before> <after>") {
+			t.Errorf("%v: status %d, said %q", args, code, errs)
+		}
+	}
+	if _, errs, code := cmd("diff", smallProfile, "no-such-file"); code != 1 || errs != "flamingo: open no-such-file: no such file or directory\n" {
+		t.Errorf("diff with a file that is not there: status %d, said %q", code, errs)
+	}
+}

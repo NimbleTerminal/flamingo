@@ -23,6 +23,7 @@ import (
 //
 //	flamingo top [--json] [options] <profile | ->
 //	flamingo folded [options] <profile | ->
+//	flamingo diff [--json] [options] <before> <after>
 //
 // with the options --from and --to, a range of time from the profile's
 // start; --thread, a thread by its id or name, which may be given more than
@@ -33,7 +34,7 @@ import (
 // headless runs one of those commands if the arguments name one, and
 // returns the status to exit with.
 func headless(args []string) (ran bool, code int) {
-	if len(args) == 0 || (args[0] != "top" && args[0] != "folded") {
+	if len(args) == 0 || (args[0] != "top" && args[0] != "folded" && args[0] != "diff") {
 		return false, 0
 	}
 	return true, command(args[0], args[1:], os.Stdout, os.Stderr)
@@ -78,13 +79,23 @@ func command(name string, args []string, out, errs io.Writer) int {
 	fs.StringVar(&o.Search, "search", "", "keep only what has a function whose name contains this `text` on its stack")
 	fs.BoolVar(&o.NoWaiting, "no-waiting", false, "leave out what ends in a function a parked thread sits in (a guess from its name)")
 	fs.StringVar(&o.Type, "type", "", "of a pprof profile, the sample type by its `name` (default: the one the file shows first)")
-	if name == "top" {
+	want := "<profile | ->"
+	switch name {
+	case "top":
 		fs.BoolVar(&asJSON, "json", false, "print JSON (schema "+report.TopSchema+"), with every row unless --limit is given")
 		fs.StringVar(&order, "sort", report.BySelf, "the order: self, total or name")
 		fs.StringVar(&rows, "limit", "", "the most rows to print, a `number`, or 0 for all (default: 30, or all with --json)")
+	case "diff":
+		want, order = "<before> <after>", report.ByChange
+		fs.BoolVar(&asJSON, "json", false, "print JSON (schema "+report.DiffSchema+"), with every row unless --limit is given")
+		fs.StringVar(&order, "sort", report.ByChange, "the order: change or total-change, the largest first whichever way, or self, total or name")
+		fs.StringVar(&rows, "limit", "", "the most rows to print, a `number`, or 0 for all (default: 30, or all with --json)")
 	}
 	fs.Usage = func() {
-		fmt.Fprintf(errs, "usage: flamingo %s [options] <profile | ->\n", name)
+		fmt.Fprintf(errs, "usage: flamingo %s [options] %s\n", name, want)
+		if name == "diff" {
+			fmt.Fprintln(errs, "  the options are applied to both profiles, which are compared by share and not by weight")
+		}
 		fs.PrintDefaults()
 	}
 	// The options may come before the profile or after it.
@@ -101,7 +112,7 @@ func command(name string, args []string, out, errs io.Writer) int {
 		}
 		files, rest = append(files, fs.Arg(0)), fs.Args()[1:]
 	}
-	if len(files) != 1 {
+	if (name == "diff" && len(files) != 2) || (name != "diff" && len(files) != 1) {
 		fs.Usage()
 		return 2
 	}
@@ -124,24 +135,26 @@ func command(name string, args []string, out, errs io.Writer) int {
 	}
 	o.Threads = threads
 
-	f, shown, err := open(files[0])
+	// read reads a profile and adds up what the options select of it.
+	read := func(path string) (*report.Added, string, error) {
+		f, shown, err := open(path)
+		if err != nil {
+			return nil, "", err
+		}
+		p, err := formats.Read(f)
+		f.Close()
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", shown, err)
+		}
+		added, err := report.Add(p, o)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", shown, err)
+		}
+		return added, shown, nil
+	}
+	added, shown, err := read(files[0])
 	if err != nil {
 		return fail(err)
-	}
-	p, err := formats.Read(f)
-	f.Close()
-	if err != nil {
-		return fail(fmt.Errorf("%s: %w", shown, err))
-	}
-	added, err := report.Add(p, o)
-	if err != nil {
-		return fail(fmt.Errorf("%s: %w", shown, err))
-	}
-	if name == "folded" {
-		if _, err := added.WriteFolded(out); err != nil {
-			return fail(err)
-		}
-		return 0
 	}
 	limit := 30
 	if asJSON {
@@ -151,6 +164,31 @@ func command(name string, args []string, out, errs io.Writer) int {
 		if limit, err = strconv.Atoi(rows); err != nil || limit < 0 {
 			return fail(fmt.Errorf("--limit %q is not a number of rows", rows))
 		}
+	}
+	if name == "diff" {
+		after, afterShown, err := read(files[1])
+		if err != nil {
+			return fail(err)
+		}
+		d, err := report.NewDiff(added, after, shown, afterShown, order, limit)
+		if err != nil {
+			return fail(err)
+		}
+		if asJSON {
+			err = d.WriteJSON(out)
+		} else {
+			err = d.WriteText(out)
+		}
+		if err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	if name == "folded" {
+		if _, err := added.WriteFolded(out); err != nil {
+			return fail(err)
+		}
+		return 0
 	}
 	top, err := report.NewTop(added, shown, order, limit)
 	if err != nil {
